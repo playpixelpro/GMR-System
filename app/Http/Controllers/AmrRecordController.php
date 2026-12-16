@@ -52,6 +52,11 @@ class AmrRecordController extends Controller
                 ->get(['id', 'branch_id', 'name']),
             'filters' => $filters,
             'recordGroups' => $groups,
+            'testMillingPiles' => $groups
+                ->map(fn ($group) => is_array($group) ? ($group['pile'] ?? null) : null)
+                ->filter()
+                ->unique('id')
+                ->values(),
             'visibleColumns' => ReportColumnSetting::forReport('amr'),
         ]);
     }

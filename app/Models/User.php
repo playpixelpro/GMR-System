@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 #[
@@ -80,6 +81,15 @@ class User extends Authenticatable
         return (bool) ($this->branch_id && $this->hasRole('STAFF', 'VIEWER'));
     }
 
+    public function canAccessBranch(?int $branchId): bool
+    {
+        if ($this->hasRole('STAFF') && $this->branch_id === null) {
+            return false;
+        }
+
+        return ! $this->isBranchRestricted() || $this->branch_id === $branchId;
+    }
+
     public function isEditLocked(): bool
     {
         return (bool) $this->is_edit_locked;
@@ -129,6 +139,22 @@ class User extends Authenticatable
 
         return $this->temporary_password_expires_at !== null &&
             $this->temporary_password_expires_at->isPast();
+    }
+
+    public function canSignIn(): bool
+    {
+        return $this->is_active && ! $this->isRegistrationPending() && ! $this->temporaryPasswordExpired();
+    }
+
+    public function revokeDatabaseSessions(?string $exceptSessionId = null): void
+    {
+        if (config('session.driver') === 'database') {
+            DB::connection(config('session.connection'))
+                ->table(config('session.table'))
+                ->where('user_id', $this->id)
+                ->when($exceptSessionId, fn ($query) => $query->where('id', '!=', $exceptSessionId))
+                ->delete();
+        }
     }
 
     public function isAwaitingActivation(): bool

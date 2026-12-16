@@ -21,7 +21,7 @@ class AmrRecordTest extends TestCase
         parent::setUp();
 
         $this->user = User::factory()->create([
-            'role' => 'staff',
+            'role' => 'RMEC',
             'must_change_password' => false,
             'is_active' => true,
         ]);

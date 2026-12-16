@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Branch;
 use App\Models\ReportColumnSetting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -30,6 +31,7 @@ class ReportColumnSettingTest extends TestCase
 
         $this->staffUser = User::factory()->create([
             'role' => 'STAFF',
+            'branch_id' => Branch::create(['name' => 'Staff Branch'])->id,
             'must_change_password' => false,
             'temporary_password_expires_at' => null,
             'is_active' => true,

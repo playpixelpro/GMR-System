@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\GmrApproval;
+use App\Models\Milling;
 use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
@@ -32,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
         // Staff may view EMR and GMR reports, but may only EXPORT AMR and PMR
         // reports. The EMR export and the printable GMR report are reserved for
         // RMEC and Administrators.
+        Gate::define('export-trial-reports', fn (User $user) => $user->hasRole('STAFF', 'RMEC', 'ADMINISTRATOR'));
+        Gate::define('export-gmr-summary', fn (User $user) => $user->hasRole('RMEC', 'ADMINISTRATOR'));
+        Gate::define('manage-test-milling-reports', fn (User $user) => $user->hasRole('STAFF', 'RMEC', 'ADMINISTRATOR'));
         Gate::define('export-emr-report', fn (User $user) => $user->hasRole('RMEC', 'ADMINISTRATOR'));
         Gate::define('print-gmr-report', fn (User $user) => $user->hasRole('RMEC', 'ADMINISTRATOR'));
 
@@ -42,7 +47,10 @@ class AppServiceProvider extends ServiceProvider
         Gate::define('manage-millings', fn (User $user) => $user->hasRole('RMEC', 'ADMINISTRATOR'));
 
         // Logging milling accomplishment/progress per pile.
-        Gate::define('record-milling-progress', fn (User $user) => $user->hasRole('STAFF', 'RMEC', 'ADMINISTRATOR'));
+        Gate::define('view-milling', fn (User $user, Milling $milling) => $user->canAccessBranch($milling->branch_id));
+        Gate::define('record-milling-progress', fn (User $user, Milling $milling) => $user->hasRole('STAFF', 'RMEC', 'ADMINISTRATOR')
+            && $user->canAccessBranch($milling->branch_id));
+        Gate::define('view-gmr-approval', fn (User $user, GmrApproval $approval) => $user->canAccessBranch($approval->branch_id));
 
         // General access to Data Entry and Rice Milling modules (all non-viewer users).
         Gate::define('access-data-entry', fn (User $user) => ! $user->hasRole('VIEWER'));

@@ -14,6 +14,7 @@ use App\Http\Controllers\MillingController;
 use App\Http\Controllers\PmrRecordController;
 use App\Http\Controllers\ReportColumnSettingController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TestMillingReportController;
 use App\Http\Controllers\TestWorkflowController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Route;
@@ -57,10 +58,8 @@ Route::middleware('guest')->group(function (): void {
     ])->name('password.reset');
 });
 
-Route::match(['POST', 'PUT'], '/reset-password', [
-    AuthController::class,
-    'updateReset',
-])->name('password.update');
+Route::post('/reset-password', [AuthController::class, 'updateReset'])->middleware('guest')->name('password.update');
+Route::put('/reset-password', [AuthController::class, 'updatePassword'])->middleware('auth');
 
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [AuthController::class, 'destroy'])->name('logout');
@@ -84,7 +83,7 @@ Route::middleware('auth')->group(function (): void {
         'updatePassword',
     ])->name('profile.password');
 
-    Route::middleware('can:manage-users')->group(function (): void {
+    Route::middleware(['password.changed', 'can:manage-users'])->group(function (): void {
         Route::get('/users', [UserController::class, 'index'])->name(
             'users.index',
         );
@@ -153,7 +152,7 @@ Route::middleware('auth')->group(function (): void {
 
     // Admin-only data cleanup: delete test data, piles, then warehouses,
     // strictly bottom-up, with an audit entry for every deletion.
-    Route::middleware('can:manage-data-cleanup')->group(function (): void {
+    Route::middleware(['password.changed', 'can:manage-data-cleanup'])->group(function (): void {
         Route::get('/settings/data-cleanup', [
             DataCleanupController::class,
             'index',
@@ -181,7 +180,7 @@ Route::middleware('auth')->group(function (): void {
     });
 });
 
-Route::middleware(['auth', 'password.changed'])->group(function (): void {
+Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function (): void {
     Route::get('/', function () {
         if (auth()->user()?->hasRole('VIEWER')) {
             return redirect()->route('amr.index');
@@ -266,11 +265,11 @@ Route::middleware(['auth', 'password.changed'])->group(function (): void {
     Route::get('/amr/export/excel', [
         AmrRecordController::class,
         'exportExcel',
-    ])->name('amr.export.excel');
+    ])->name('amr.export.excel')->middleware('can:export-trial-reports');
     Route::get('/amr/export/pdf', [
         AmrRecordController::class,
         'exportPdf',
-    ])->name('amr.export.pdf');
+    ])->name('amr.export.pdf')->middleware('can:export-trial-reports');
 
     Route::get('/pmr/report', [PmrRecordController::class, 'index'])->name(
         'pmr.index',
@@ -278,11 +277,22 @@ Route::middleware(['auth', 'password.changed'])->group(function (): void {
     Route::get('/pmr/export/excel', [
         PmrRecordController::class,
         'exportExcel',
-    ])->name('pmr.export.excel');
+    ])->name('pmr.export.excel')->middleware('can:export-trial-reports');
     Route::get('/pmr/export/pdf', [
         PmrRecordController::class,
         'exportPdf',
-    ])->name('pmr.export.pdf');
+    ])->name('pmr.export.pdf')->middleware('can:export-trial-reports');
+
+    Route::middleware('can:access-data-entry')->group(function (): void {
+        Route::get('/reports/test-milling', [TestMillingReportController::class, 'index'])->name('test-milling-reports.index');
+        Route::get('/reports/test-milling/{formType}/{pile}', [TestMillingReportController::class, 'show'])
+            ->whereIn('formType', ['amr', 'pmr'])
+            ->name('test-milling-reports.show');
+        Route::post('/reports/test-milling/{formType}/{pile}', [TestMillingReportController::class, 'save'])
+            ->whereIn('formType', ['amr', 'pmr'])
+            ->name('test-milling-reports.save')->middleware('can:manage-test-milling-reports');
+        Route::get('/reports/test-milling/{report}/pdf', [TestMillingReportController::class, 'pdf'])->name('test-milling-reports.pdf')->middleware('can:manage-test-milling-reports');
+    });
 
     Route::get('/emr/dashboard', [
         EmrDashboardController::class,
@@ -294,7 +304,7 @@ Route::middleware(['auth', 'password.changed'])->group(function (): void {
     Route::get('/gmr/summary/export/excel', [
         GmrSummaryController::class,
         'exportExcel',
-    ])->name('gmr.summary.export.excel');
+    ])->name('gmr.summary.export.excel')->middleware('can:export-gmr-summary');
     Route::get('/emr/dashboard/export', [
         EmrDashboardController::class,
         'export',
@@ -361,7 +371,7 @@ Route::middleware(['auth', 'password.changed'])->group(function (): void {
     // Central-Office GMR approval workflow
     Route::get('/gmr-approvals', [GmrApprovalController::class, 'index'])->name('gmr-approvals.index');
     Route::post('/gmr-approvals', [GmrApprovalController::class, 'store'])->name('gmr-approvals.store')->middleware('can:manage-gmr-approvals');
-    Route::get('/gmr-approvals/{approval}', [GmrApprovalController::class, 'show'])->name('gmr-approvals.show');
+    Route::get('/gmr-approvals/{approval}', [GmrApprovalController::class, 'show'])->name('gmr-approvals.show')->middleware('can:view-gmr-approval,approval');
     Route::post('/gmr-approvals/{approval}/approve', [GmrApprovalController::class, 'approve'])->name('gmr-approvals.approve')->middleware('can:manage-gmr-approvals');
     Route::post('/gmr-approvals/{approval}/reject', [GmrApprovalController::class, 'reject'])->name('gmr-approvals.reject')->middleware('can:manage-gmr-approvals');
 
@@ -370,9 +380,9 @@ Route::middleware(['auth', 'password.changed'])->group(function (): void {
         Route::get('/millings', [MillingController::class, 'index'])->name('millings.index');
         Route::get('/millings/create', [MillingController::class, 'create'])->name('millings.create')->middleware('can:manage-millings');
         Route::post('/millings', [MillingController::class, 'store'])->name('millings.store')->middleware('can:manage-millings');
-        Route::get('/millings/{milling}', [MillingController::class, 'show'])->name('millings.show');
+        Route::get('/millings/{milling}', [MillingController::class, 'show'])->name('millings.show')->middleware('can:view-milling,milling');
         Route::patch('/millings/{milling}', [MillingController::class, 'update'])->name('millings.update')->middleware('can:manage-millings');
-        Route::post('/millings/{milling}/progress', [MillingController::class, 'storeProgress'])->name('millings.progress.store')->middleware('can:record-milling-progress');
+        Route::post('/millings/{milling}/progress', [MillingController::class, 'storeProgress'])->name('millings.progress.store')->middleware('can:record-milling-progress,milling');
         Route::delete('/millings/progress/{progress}', [MillingController::class, 'destroyProgress'])->name('millings.progress.destroy')->middleware('can:manage-millings');
     });
 });

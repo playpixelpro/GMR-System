@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
-use App\Notifications\TemporaryPasswordNotification;
 use App\Support\AuthThrottle;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,7 +37,6 @@ class AuthController extends Controller
             'branch_id' => ['required', 'exists:branches,id'],
         ]);
 
-        $temporaryPassword = Str::password(16);
         $expiresAt = now()->addHours(8);
 
         $user = User::create([
@@ -46,9 +44,9 @@ class AuthController extends Controller
             'email' => $validated['email'],
             'role' => 'STAFF',
             'branch_id' => $validated['branch_id'],
-            'password' => $temporaryPassword,
+            'password' => Str::password(32),
+            'is_active' => false,
             'must_change_password' => true,
-            'temporary_password_expires_at' => $expiresAt,
             'registration_expires_at' => $expiresAt,
         ]);
 
@@ -56,21 +54,13 @@ class AuthController extends Controller
             'branch_id' => $user->branch_id,
         ], 'auth', 'User self-registered a staff account');
 
-        try {
-            $user->notify(new TemporaryPasswordNotification($temporaryPassword));
-        } catch (\Throwable $e) {
-            report($e);
-        }
-
         return redirect()
-            ->route('register.confirmation', ['email' => $user->email]);
+            ->route('register.confirmation');
     }
 
-    public function registerConfirmation(Request $request): View
+    public function registerConfirmation(): View
     {
-        return view('auth.register-confirmation', [
-            'email' => $request->string('email')->toString(),
-        ]);
+        return view('auth.register-confirmation');
     }
 
     public function store(Request $request, AuthThrottle $throttle): RedirectResponse
@@ -110,7 +100,7 @@ class AuthController extends Controller
 
         if (
             ! $user ||
-            ! $user->is_active ||
+            ! $user->canSignIn() ||
             ! Auth::attempt($credentials, $request->boolean('remember'))
         ) {
             $throttle->recordFailure($request->ip(), AuthThrottle::REASON_LOGIN);
@@ -151,13 +141,17 @@ class AuthController extends Controller
         return redirect()->route('login');
     }
 
-    public function editPassword(): View
+    public function editPassword(Request $request): View
     {
+        abort_unless($request->user()->must_change_password, 403);
+
         return view('auth.change-password');
     }
 
     public function updatePassword(Request $request): RedirectResponse
     {
+        abort_unless($request->user()->must_change_password, 403);
+
         $validated = $request->validate([
             'password' => ['required', 'confirmed', 'min:12'],
         ]);
@@ -167,7 +161,11 @@ class AuthController extends Controller
             'must_change_password' => false,
             'activated_at' => $user->activated_at ?? now(),
             'temporary_password_expires_at' => null,
+            'remember_token' => null,
         ])->save();
+        Password::deleteToken($user);
+        $user->revokeDatabaseSessions($request->session()->getId());
+        $request->session()->regenerate(true);
         AuditLog::record('PASSWORD_CHANGED', $user, [], 'auth', 'User changed their password');
 
         return redirect()
@@ -196,11 +194,15 @@ class AuthController extends Controller
         // endpoint cannot be abused to spam emails or probe for accounts.
         $throttle->recordFailure($request->ip(), AuthThrottle::REASON_PASSWORD_RESET);
 
-        Password::sendResetLink($validated);
+        try {
+            Password::sendResetLink($validated + ['is_active' => true, 'registration_expires_at' => null]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         return back()->with(
             'status',
-            'If the email is registered, a password reset link has been sent.',
+            'If the email is registered and mail delivery is available, a reset link will be sent. If it does not arrive, contact an Administrator for a temporary password.',
         );
     }
 
@@ -214,16 +216,12 @@ class AuthController extends Controller
 
     public function updateReset(Request $request): RedirectResponse
     {
-        if ($request->isMethod('PUT') || $request->user()) {
-            return $this->updatePassword($request);
-        }
-
         $validated = $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', 'min:12'],
         ]);
-        $status = Password::reset($validated, function (
+        $status = Password::reset($validated + ['is_active' => true, 'registration_expires_at' => null], function (
             User $user,
             string $password,
         ): void {
@@ -236,6 +234,7 @@ class AuthController extends Controller
                     'remember_token' => null,
                 ])
                 ->save();
+            $user->revokeDatabaseSessions();
             AuditLog::record('PASSWORD_RESET', $user, [], 'auth', 'Password reset via email link');
         });
 

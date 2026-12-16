@@ -6,6 +6,7 @@ use App\Models\AmrRecord;
 use App\Models\GmrReportConfiguration;
 use App\Models\GmrReportSignatory;
 use App\Models\Pile;
+use App\Support\ReportValueBinder;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Response;
@@ -327,7 +328,7 @@ class GmrReportService
         $columnCount = count($visibleColumns);
         $lastColumn = Coordinate::stringFromColumnIndex($columnCount);
 
-        $spreadsheet = new Spreadsheet;
+        $spreadsheet = (new Spreadsheet)->setValueBinder(new ReportValueBinder);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('GMR Report');
 

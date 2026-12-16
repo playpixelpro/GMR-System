@@ -61,7 +61,7 @@ class WorkflowAccessTest extends TestCase
         Notification::assertSentTo($user, ResetPasswordNotification::class);
     }
 
-    public function test_administrator_can_resend_a_temporary_password_to_a_user_awaiting_activation(): void
+    public function test_administrator_can_replace_an_expired_temporary_password_without_sending_email(): void
     {
         Notification::fake();
         $administrator = User::factory()->create([
@@ -75,51 +75,85 @@ class WorkflowAccessTest extends TestCase
             'temporary_password_expires_at' => now()->subMinute(),
         ]);
 
-        $this->actingAs($administrator)
+        $response = $this->actingAs($administrator)
             ->post(route('users.resend-temporary-password', $user))
-            ->assertRedirect()
-            ->assertSessionHas('status', 'A new temporary password was emailed to the user.');
+            ->assertOk()
+            ->assertViewIs('users.temporary-password')
+            ->assertHeader('Cache-Control', 'max-age=0, no-store, private');
 
-        $user = $user->fresh();
+        $password = $response->viewData('temporaryPassword');
+        $response->assertSee($password)->assertSessionMissing('credentials_modal');
+
+        $user->refresh();
         $this->assertTrue($user->isAwaitingActivation());
         $this->assertTrue($user->temporary_password_expires_at->isFuture());
+        $this->assertTrue(Hash::check($password, $user->password));
         $this->assertFalse(Hash::check('old-temporary-password', $user->password));
-        $this->assertDatabaseHas('audit_logs', [
-            'action' => 'TEMPORARY_PASSWORD_RESENT',
-            'auditable_id' => $user->id,
-        ]);
-        Notification::assertSentTo(
-            $user,
-            TemporaryPasswordNotification::class,
-            fn (TemporaryPasswordNotification $notification): bool => Hash::check($notification->temporaryPassword, $user->password),
-        );
+        Notification::assertNothingSent();
+        $this->get(route('users.index'))->assertOk()->assertDontSee($password);
     }
 
-    public function test_non_administrator_cannot_resend_a_temporary_password(): void
+    public function test_admin_password_reset_returns_the_popup_data_without_caching_it(): void
     {
-        $staff = User::factory()->create([
-            'role' => 'STAFF',
-            'must_change_password' => false,
-        ]);
-        $user = User::factory()->create([
-            'must_change_password' => true,
-            'activated_at' => null,
-        ]);
+        config(['mail.default' => 'unavailable-mailer']);
+        $this->actingAs(User::factory()->create(['role' => 'ADMINISTRATOR']));
+        $user = User::factory()->create();
+        $url = route('users.reset-password', $user);
 
-        $this->actingAs($staff)
-            ->post(route('users.resend-temporary-password', $user))
-            ->assertForbidden();
+        $this->get(route('users.index'))->assertOk()->assertSee('temporary-password-dialog');
+        $this->postJson($url, ['password' => 'short'])->assertUnprocessable()->assertJsonValidationErrors('password');
+
+        $response = $this->postJson($url)
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'max-age=0, no-store, private')
+            ->assertJsonPath('name', $user->name)
+            ->assertJsonPath('email', $user->email)
+            ->assertJsonStructure(['temporary_password', 'expires_at']);
+
+        $password = $response->json('temporary_password');
+        $this->assertTrue(Hash::check($password, $user->fresh()->password));
+        $this->get(route('users.index'))->assertOk()->assertDontSee($password);
+        $this->get($url)->assertMethodNotAllowed();
+    }
+
+    public function test_non_administrators_cannot_reset_or_view_temporary_passwords(): void
+    {
+        $user = User::factory()->create();
+
+        foreach (['STAFF', 'RMEC', 'VIEWER'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role]));
+            $this->post(route('users.reset-password', $user))->assertForbidden();
+            $this->postJson(route('users.reset-password', $user))->assertForbidden();
+            $this->post(route('users.resend-temporary-password', $user))->assertForbidden();
+        }
+
+        $this->assertTrue(Hash::check('password', $user->fresh()->password));
+    }
+
+    public function test_admin_password_reset_keeps_disabled_and_pending_accounts_blocked(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'ADMINISTRATOR']));
+        $disabled = User::factory()->create(['is_active' => false]);
+        $pending = User::factory()->create(['registration_expires_at' => now()->addHour()]);
+
+        foreach ([$disabled, $pending] as $user) {
+            $this->post(route('users.reset-password', $user))
+                ->assertSessionHasErrors('user');
+            $this->assertTrue(Hash::check('password', $user->fresh()->password));
+        }
     }
 
     public function test_administrator_can_generate_new_temporary_password_for_user_who_forgot_password(): void
     {
-        Notification::fake();
+        config(['mail.default' => 'unavailable-mailer']);
         $administrator = User::factory()->create([
             'role' => 'ADMINISTRATOR',
             'must_change_password' => false,
         ]);
         $user = User::factory()->create([
             'email' => 'forgotten@example.com',
+            'role' => 'STAFF',
+            'branch_id' => Branch::create(['name' => 'Assigned Branch'])->id,
             'password' => Hash::make('established-password'),
             'must_change_password' => false,
             'activated_at' => now(),
@@ -130,9 +164,10 @@ class WorkflowAccessTest extends TestCase
                 'password' => 'NewTempResetPass123!',
             ]);
 
-        $response->assertRedirect()
-            ->assertSessionHas('status')
-            ->assertSessionHas('credentials_modal');
+        $response->assertOk()
+            ->assertViewIs('users.temporary-password')
+            ->assertSee('NewTempResetPass123!')
+            ->assertSessionMissing('credentials_modal');
 
         $user = $user->fresh();
         $this->assertTrue($user->must_change_password);
@@ -142,12 +177,6 @@ class WorkflowAccessTest extends TestCase
             'action' => 'TEMPORARY_PASSWORD_RESET',
             'auditable_id' => $user->id,
         ]);
-
-        Notification::assertSentTo(
-            $user,
-            TemporaryPasswordNotification::class,
-            fn (TemporaryPasswordNotification $notification): bool => $notification->temporaryPassword === 'NewTempResetPass123!',
-        );
 
         // Forgotten user logs in with new temporary password and is required to change it
         $this->post(route('logout'));
@@ -169,6 +198,8 @@ class WorkflowAccessTest extends TestCase
         $this->assertFalse($user->must_change_password);
         $this->assertNull($user->temporary_password_expires_at);
         $this->assertTrue(Hash::check('FreshPermanentPassword123!', $user->password));
+        $this->assertFalse(Hash::check('NewTempResetPass123!', $user->password));
+        $this->get(route('amr.index'))->assertOk();
     }
 
     public function test_rmec_can_recommend_a_conduct_and_lock_it(): void
@@ -350,14 +381,15 @@ class WorkflowAccessTest extends TestCase
 
     public function test_staff_can_edit_record_older_than_24_hours_when_unlocked_by_admin(): void
     {
+        $record = $this->createRecord();
         $staff = User::factory()->create([
             'role' => 'STAFF',
+            'branch_id' => $record->pile->branch_id ?? $record->pile->warehouse->branch_id,
             'must_change_password' => false,
             'is_edit_locked' => false,
             'edit_unlocked_until' => now()->addHours(24),
         ]);
 
-        $record = $this->createRecord();
         $record->created_by = $staff->id;
         $record->created_at = now()->subDays(3);
         $record->save();
@@ -474,16 +506,11 @@ class WorkflowAccessTest extends TestCase
                 'status',
                 'User created successfully. The user must change their temporary password upon first login.',
             )
-            ->assertSessionHas('credentials_modal');
+            ->assertSessionMissing('credentials_modal');
 
-        // Accessing the users page shows the popup modal with details and copy/send actions
-        $this->actingAs($admin)
-            ->get(route('users.index'))
+        $this->get(route('users.index'))
             ->assertHeader('Cache-Control', 'max-age=0, no-store, private')
-            ->assertSee('User Account Created')
-            ->assertSee('CustomTempPass123!')
-            ->assertSee('Copy all details')
-            ->assertSee('Send via Email');
+            ->assertDontSee('CustomTempPass123!');
 
         $user = User::where('email', 'custom.staff@example.com')->firstOrFail();
 

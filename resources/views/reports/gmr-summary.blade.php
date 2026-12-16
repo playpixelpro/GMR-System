@@ -14,10 +14,12 @@
         <p class="mt-1 text-sm text-black">Note: Volume values shown are before test milling.</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
+        @can('export-gmr-summary')
         <a href="{{ route('gmr.summary.export.excel', request()->query()) }}" class="btn btn-outline btn-success btn-sm sm:btn-md gap-2" title="Export GMR summary to Excel (.xlsx)">
             <span class="icon-[tabler--file-spreadsheet] size-5"></span>
             Excel Export
         </a>
+        @endcan
         @if (auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))
             <a href="{{ route('gmr.config.edit') }}" class="btn btn-outline btn-sm sm:btn-md gap-2">
                 <span class="icon-[tabler--adjustments] size-5"></span>

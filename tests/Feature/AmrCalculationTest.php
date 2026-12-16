@@ -24,7 +24,7 @@ class AmrCalculationTest extends TestCase
         $this->service = app(AmrCalculationService::class);
 
         $user = User::factory()->create([
-            'role' => 'staff',
+            'role' => 'RMEC',
             'must_change_password' => false,
             'is_active' => true,
         ]);

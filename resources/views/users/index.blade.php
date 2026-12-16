@@ -59,7 +59,7 @@
         <div class="space-y-1">
             <label class="text-xs font-semibold text-base-content/70">Temporary Password</label>
             <div class="relative">
-                <input class="input w-full pe-10" type="password" name="password" placeholder="Leave blank to auto-generate" minlength="8" autocomplete="off">
+                <input class="input w-full pe-10" type="password" name="password" placeholder="Leave blank to auto-generate" minlength="12" autocomplete="new-password">
                 <button type="button" class="absolute inset-y-0 end-0 flex items-center pe-3 text-base-content/60 hover:text-base-content focus:outline-none cursor-pointer" data-password-toggle aria-label="Toggle password visibility">
                     <span class="icon-[tabler--eye] size-5 password-eye-open"></span>
                     <span class="icon-[tabler--eye-off] size-5 password-eye-closed hidden"></span>
@@ -107,9 +107,8 @@
                                 <form method="POST" action="{{ route('users.role', $user) }}" class="flex items-center gap-1">
                                     @csrf
                                     @method('PATCH')
-                                    <select name="role" data-current-role="{{ $user->role }}"
+                                    <select name="role" data-current-role="{{ $user->role }}" data-role-confirm data-user-name="{{ $user->name }}"
                                             class="select select-xs select-bordered font-medium w-36 {{ $user->role === 'ADMINISTRATOR' ? 'text-primary font-semibold' : ($user->role === 'RMEC' ? 'text-secondary font-semibold' : ($user->role === 'VIEWER' ? 'text-info font-semibold' : 'text-base-content')) }}"
-                                            onchange="if (confirm('Are you sure you want to change the role of \x27{{ addslashes($user->name) }}\x27 from {{ $user->role }} to ' + this.value + '?')) { this.form.submit(); } else { this.value = this.dataset.currentRole; }"
                                             title="Promote or reassign user role">
                                         <option value="STAFF" @selected($user->role === 'STAFF')>Staff</option>
                                         <option value="RMEC" @selected($user->role === 'RMEC')>RMEC</option>
@@ -125,18 +124,18 @@
                                     @csrf
                                     @method('PATCH')
                                     <select name="branch_id" class="select select-xs select-bordered w-36" onchange="this.form.submit()" title="Change staff branch">
-                                        <option value="">Unassigned</option>
+                                        <option value="" disabled @selected($user->branch_id === null)>Assign a branch</option>
                                         @foreach ($branches as $branch)
                                             <option value="{{ $branch->id }}" @selected($user->branch_id === $branch->id)>{{ $branch->name }}</option>
                                         @endforeach
                                     </select>
                                 </form>
-                            @elseif ($user->role === 'VIEWER')
+                            @elseif ($user->id !== auth()->id())
                                 <form method="POST" action="{{ route('users.branch', $user) }}" class="flex items-center gap-1">
                                     @csrf
                                     @method('PATCH')
-                                    <select name="branch_id" class="select select-xs select-bordered w-36" onchange="this.form.submit()" title="Change viewer branch">
-                                        <option value="">All Branches</option>
+                                    <select name="branch_id" class="select select-xs select-bordered w-36" onchange="this.form.submit()" title="Change assigned branch">
+                                        <option value="">{{ $user->hasRole('VIEWER') ? 'All Branches' : 'Unassigned' }}</option>
                                         @foreach ($branches as $branch)
                                             <option value="{{ $branch->id }}" @selected($user->branch_id === $branch->id)>{{ $branch->name }}</option>
                                         @endforeach
@@ -258,18 +257,18 @@
                         </td>
                         <td>
                             <div class="flex items-center gap-2 flex-wrap">
-                                @if ($user->id !== auth()->id())
-                                    <button class="btn btn-xs {{ $user->isAwaitingActivation() ? 'btn-primary' : 'btn-outline btn-primary' }} inline-flex items-center gap-1" type="button" data-open-reset-modal="reset-pwd-modal-{{ $user->id }}" title="{{ $user->isAwaitingActivation() ? 'Resend temporary password' : 'Generate new temporary password for forgotten password' }}">
+                                @if ($user->is_active && ! $user->isRegistrationPending() && $user->id !== auth()->id())
+                                    <button class="btn btn-xs btn-outline btn-primary inline-flex items-center gap-1" type="button" data-open-reset-modal="reset-pwd-modal-{{ $user->id }}" title="Generate a temporary password">
                                         <span class="icon-[tabler--key] size-3.5"></span>
-                                        <span>{{ $user->isAwaitingActivation() ? 'Resend' : 'Reset password' }}</span>
+                                        <span>Reset password</span>
                                     </button>
                                 @endif
                                 @if ($user->isRegistrationPending() && $user->id !== auth()->id())
                                     <form method="POST" action="{{ route('users.confirm-registration', $user) }}">
                                         @csrf
-                                        <button class="btn btn-xs btn-outline btn-success inline-flex items-center gap-1" type="submit" title="Confirm this account as permanent">
+                                        <button class="btn btn-xs btn-outline btn-success inline-flex items-center gap-1" type="submit" title="Approve registration and email a password setup link">
                                             <span class="icon-[tabler--shield-check] size-3.5"></span>
-                                            <span>Confirm permanent</span>
+                                            <span>Approve registration</span>
                                         </button>
                                     </form>
                                 @endif
@@ -294,53 +293,6 @@
                                 @endif
                             </div>
 
-                            @if ($user->id !== auth()->id())
-                                <div id="reset-pwd-modal-{{ $user->id }}" class="reset-password-modal fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title-{{ $user->id }}">
-                                    <div class="relative w-full max-w-md rounded-xl border border-base-content/10 bg-base-100 p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
-                                        <div class="flex items-start justify-between gap-3">
-                                            <div class="flex items-center gap-2.5">
-                                                <div class="grid size-9 place-items-center rounded-full bg-primary/10 text-primary">
-                                                    <span class="icon-[tabler--key] size-5"></span>
-                                                </div>
-                                                <div>
-                                                    <h3 id="reset-modal-title-{{ $user->id }}" class="text-sm font-bold text-base-content">
-                                                        {{ $user->isAwaitingActivation() ? 'Resend Temporary Password' : 'Reset User Password' }}
-                                                    </h3>
-                                                    <p class="text-xs text-base-content/60">{{ $user->name }} ({{ $user->email }})</p>
-                                                </div>
-                                            </div>
-                                            <button type="button" class="btn btn-xs btn-circle btn-ghost" data-close-reset-modal aria-label="Close dialog">✕</button>
-                                        </div>
-
-                                        <p class="text-xs text-base-content/70">
-                                            Generate a new temporary password for this user. They will be required to create a new persistent password immediately upon first login.
-                                        </p>
-
-                                        <form method="POST" action="{{ route('users.reset-password', $user) }}" class="space-y-3">
-                                            @csrf
-                                            <div class="space-y-1">
-                                                <label class="text-xs font-semibold text-base-content/70">Temporary Password (optional)</label>
-                                                <div class="relative">
-                                                    <input class="input input-sm w-full pe-9" type="password" name="password" placeholder="Leave blank to auto-generate" minlength="8" autocomplete="off">
-                                                    <button type="button" class="absolute inset-y-0 end-0 flex items-center pe-2.5 text-base-content/60 hover:text-base-content focus:outline-none cursor-pointer" data-password-toggle aria-label="Toggle password visibility">
-                                                        <span class="icon-[tabler--eye] size-4 password-eye-open"></span>
-                                                        <span class="icon-[tabler--eye-off] size-4 password-eye-closed hidden"></span>
-                                                    </button>
-                                                </div>
-                                                <span class="text-[11px] text-base-content/50">Leave empty to auto-generate a secure 16-character password.</span>
-                                            </div>
-
-                                            <div class="flex items-center justify-end gap-2 pt-2 border-t border-base-content/10">
-                                                <button type="button" class="btn btn-xs btn-ghost" data-close-reset-modal>Cancel</button>
-                                                <button type="submit" class="btn btn-xs btn-primary inline-flex items-center gap-1.5">
-                                                    <span class="icon-[tabler--refresh] size-3.5"></span>
-                                                    <span>Generate & Reset</span>
-                                                </button>
-                                            </div>
-                                        </form>
-                                    </div>
-                                </div>
-                            @endif
                         </td>
                     </tr>
                 @endforeach
@@ -348,208 +300,93 @@
         </table>
     </div>
 </div>
-    @if ($modalCreds = session('credentials_modal'))
-        <div id="credentials-popup-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 transition-opacity duration-200" role="dialog" aria-modal="true" aria-labelledby="credentials-modal-title">
-            <div class="relative w-full max-w-lg rounded-xl border border-base-content/10 bg-base-100 p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
-                <!-- Header -->
+
+@foreach ($users as $user)
+    @if ($user->is_active && ! $user->isRegistrationPending() && $user->id !== auth()->id())
+        <div id="reset-pwd-modal-{{ $user->id }}" class="reset-password-modal fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title-{{ $user->id }}">
+            <div class="relative w-full max-w-md rounded-xl border border-base-content/10 bg-base-100 p-5 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-200">
                 <div class="flex items-start justify-between gap-3">
-                    <div class="flex items-center gap-3">
-                        <div class="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
-                            <span class="icon-[tabler--key] size-6"></span>
+                    <div class="flex items-center gap-2.5">
+                        <div class="grid size-9 place-items-center rounded-full bg-primary/10 text-primary">
+                            <span class="icon-[tabler--key] size-5"></span>
                         </div>
                         <div>
-                            <h2 id="credentials-modal-title" class="text-lg font-bold text-base-content">
-                                {{ $modalCreds['type'] === 'created' ? 'User Account Created' : 'Temporary Password Generated' }}
-                            </h2>
-                            <p class="text-xs text-base-content/70">
-                                Temporary login credentials for <span class="font-semibold text-base-content">{{ $modalCreds['name'] }}</span>
-                            </p>
+                            <h3 id="reset-modal-title-{{ $user->id }}" class="text-sm font-bold text-base-content">Reset User Password</h3>
+                            <p class="text-xs text-base-content/60">{{ $user->name }} ({{ $user->email }})</p>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-sm btn-circle btn-ghost text-base-content/70 hover:text-base-content" data-close-credentials-modal aria-label="Close dialog">
-                        <span class="icon-[tabler--x] size-5"></span>
-                    </button>
+                    <button type="button" class="btn btn-xs btn-circle btn-ghost" data-close-reset-modal aria-label="Close dialog">✕</button>
                 </div>
 
-                @if (! $modalCreds['email_sent'])
-                    <x-alert-box type="warning" size="sm">
-                        <span>Email delivery is unavailable. Please copy or send these credentials to the user directly.</span>
-                    </x-alert-box>
-                @else
-                    <x-alert-box type="info" size="sm">
-                        <span>These credentials have also been emailed to the user.</span>
-                    </x-alert-box>
-                @endif
+                <p class="text-xs text-base-content/70">Resetting signs the user out and displays a temporary password for you to share with them. They must replace it at their next sign-in.</p>
 
-                <!-- Details card -->
-                <div class="space-y-3 rounded-lg border border-base-content/10 bg-base-200/50 p-4 text-sm">
-                    <div class="flex items-center justify-between border-b border-base-content/10 pb-2">
-                        <span class="text-xs font-semibold text-base-content/60">Full Name</span>
-                        <span class="font-medium text-base-content">{{ $modalCreds['name'] }}</span>
-                    </div>
-                    <div class="flex items-center justify-between border-b border-base-content/10 pb-2">
-                        <span class="text-xs font-semibold text-base-content/60">Email / Username</span>
-                        <span class="font-mono text-xs font-medium text-base-content">{{ $modalCreds['email'] }}</span>
-                    </div>
-                    <div class="flex items-center justify-between border-b border-base-content/10 pb-2">
-                        <span class="text-xs font-semibold text-base-content/60">Role</span>
-                        <span class="badge badge-soft badge-primary text-xs">{{ $modalCreds['role'] }}</span>
-                    </div>
-                    <div>
-                        <div class="flex items-center justify-between mb-1.5">
-                            <span class="text-xs font-semibold text-base-content/60">Temporary Password</span>
-                            <span class="text-[11px] text-base-content/50">Expires: {{ $modalCreds['expires_at'] ?? '7 days' }}</span>
-                        </div>
-                        <div class="flex items-center gap-2">
-                            <div class="flex-1 rounded-md border border-base-content/10 bg-base-100 px-3 py-2 font-mono text-sm font-semibold tracking-wider text-primary select-all" id="temp-password-text">{{ $modalCreds['temporary_password'] }}</div>
-                            <button type="button" class="btn btn-outline btn-sm gap-1" id="copy-password-btn" title="Copy password">
-                                <span class="icon-[tabler--copy] size-4 copy-icon"></span>
-                                <span class="copy-label">Copy</span>
+                <form method="POST" action="{{ route('users.reset-password', $user) }}" class="space-y-3" data-password-reset>
+                    @csrf
+                    <div class="space-y-1">
+                        <label class="text-xs font-semibold text-base-content/70">Temporary Password (optional)</label>
+                        <div class="relative">
+                            <input class="input input-sm w-full pe-9" type="password" name="password" placeholder="Leave blank to auto-generate" minlength="12" autocomplete="new-password">
+                            <button type="button" class="absolute inset-y-0 end-0 flex items-center pe-2.5 text-base-content/60 hover:text-base-content focus:outline-none cursor-pointer" data-password-toggle aria-label="Toggle password visibility">
+                                <span class="icon-[tabler--eye] size-4 password-eye-open"></span>
+                                <span class="icon-[tabler--eye-off] size-4 password-eye-closed hidden"></span>
                             </button>
                         </div>
+                        <span class="text-[11px] text-base-content/50">Leave empty to auto-generate a secure 16-character password.</span>
                     </div>
-                </div>
 
-                <div class="rounded-lg bg-warning/10 p-3 text-xs text-black border border-warning/20 flex items-start gap-2">
-                    <span class="icon-[tabler--shield-lock] size-4 shrink-0 mt-0.5 text-warning"></span>
-                    <div>
-                        <strong>Notice:</strong> The user is required to change this temporary password upon their first login before they can access the system.
-                    </div>
-                </div>
+                    <p class="hidden text-sm text-error" role="alert" data-reset-error></p>
 
-                @php
-                    $fullCredentialText = "NFA GMR System - Account Login Credentials\n"
-                        . "Name: " . $modalCreds['name'] . "\n"
-                        . "Email: " . $modalCreds['email'] . "\n"
-                        . "Role: " . $modalCreds['role'] . "\n"
-                        . "Temporary Password: " . $modalCreds['temporary_password'] . "\n"
-                        . "Login URL: " . $modalCreds['login_url'] . "\n\n"
-                        . "Note: You must change your temporary password upon your first login.";
-
-                    $mailSubject = "NFA GMR System - Your Account Credentials";
-                    $mailBody = "Hello " . $modalCreds['name'] . ",\n\n"
-                        . "Your account has been created on the NFA GMR System.\n\n"
-                        . "Login Email: " . $modalCreds['email'] . "\n"
-                        . "Temporary Password: " . $modalCreds['temporary_password'] . "\n"
-                        . "Login URL: " . $modalCreds['login_url'] . "\n\n"
-                        . "Please log in and update your password immediately upon first login.\n\n"
-                        . "Regards,\nNFA Administrator";
-                    $mailToLink = "mailto:" . rawurlencode($modalCreds['email']) . "?subject=" . rawurlencode($mailSubject) . "&body=" . rawurlencode($mailBody);
-                @endphp
-
-                <textarea id="full-credentials-text" class="sr-only" readonly>{{ $fullCredentialText }}</textarea>
-
-                <!-- Actions -->
-                <div class="flex items-center justify-between gap-2 pt-2 border-t border-base-content/10 flex-wrap">
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <button type="button" class="btn btn-sm btn-primary inline-flex items-center gap-1.5" id="copy-all-btn">
-                            <span class="icon-[tabler--copy] size-4 copy-icon"></span>
-                            <span class="copy-label">Copy all details</span>
+                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-base-content/10">
+                        <button type="button" class="btn btn-xs btn-ghost" data-close-reset-modal>Cancel</button>
+                        <button type="submit" class="btn btn-xs btn-primary inline-flex items-center gap-1.5">
+                            <span class="icon-[tabler--refresh] size-3.5"></span>
+                            <span>Generate & Reset</span>
                         </button>
-                        <a href="{{ $mailToLink }}" class="btn btn-sm btn-outline inline-flex items-center gap-1.5" title="Open in default email app">
-                            <span class="icon-[tabler--mail-forward] size-4"></span>
-                            <span>Send via Email</span>
-                        </a>
                     </div>
-                    <button type="button" class="btn btn-sm btn-ghost" data-close-credentials-modal>
-                        Done
-                    </button>
-                </div>
+                </form>
             </div>
         </div>
-
-        <script>
-            document.addEventListener('DOMContentLoaded', function () {
-                const modal = document.getElementById('credentials-popup-modal');
-                if (!modal) return;
-
-                function copyToClipboard(text, button) {
-                    const doFeedback = () => {
-                        if (!button) return;
-                        const label = button.querySelector('.copy-label');
-                        const icon = button.querySelector('.copy-icon');
-                        const originalText = label ? label.textContent : '';
-                        if (label) label.textContent = 'Copied!';
-                        if (icon) {
-                            icon.classList.remove('icon-[tabler--copy]');
-                            icon.classList.add('icon-[tabler--check]');
-                        }
-                        button.classList.add('btn-success');
-                        setTimeout(() => {
-                            if (label) label.textContent = originalText;
-                            if (icon) {
-                                icon.classList.remove('icon-[tabler--check]');
-                                icon.classList.add('icon-[tabler--copy]');
-                            }
-                            button.classList.remove('btn-success');
-                        }, 2000);
-                    };
-
-                    if (navigator.clipboard && window.isSecureContext) {
-                        navigator.clipboard.writeText(text).then(doFeedback).catch(() => {
-                            fallbackCopy(text);
-                            doFeedback();
-                        });
-                    } else {
-                        fallbackCopy(text);
-                        doFeedback();
-                    }
-                }
-
-                function fallbackCopy(text) {
-                    const textArea = document.createElement("textarea");
-                    textArea.value = text;
-                    textArea.style.position = "fixed";
-                    textArea.style.left = "-999999px";
-                    textArea.style.top = "-999999px";
-                    document.body.appendChild(textArea);
-                    textArea.focus();
-                    textArea.select();
-                    try {
-                        document.execCommand('copy');
-                    } catch (err) {}
-                    textArea.remove();
-                }
-
-                const copyPassBtn = document.getElementById('copy-password-btn');
-                if (copyPassBtn) {
-                    copyPassBtn.addEventListener('click', function () {
-                        const passText = document.getElementById('temp-password-text')?.textContent?.trim() || '';
-                        copyToClipboard(passText, copyPassBtn);
-                    });
-                }
-
-                const copyAllBtn = document.getElementById('copy-all-btn');
-                if (copyAllBtn) {
-                    copyAllBtn.addEventListener('click', function () {
-                        const fullText = document.getElementById('full-credentials-text')?.value || '';
-                        copyToClipboard(fullText, copyAllBtn);
-                    });
-                }
-
-                function closeModal() {
-                    modal.classList.add('opacity-0', 'pointer-events-none');
-                    setTimeout(() => modal.remove(), 200);
-                }
-
-                modal.querySelectorAll('[data-close-credentials-modal]').forEach(btn => {
-                    btn.addEventListener('click', closeModal);
-                });
-
-                modal.addEventListener('click', function (e) {
-                    if (e.target === modal) {
-                        closeModal();
-                    }
-                });
-
-                document.addEventListener('keydown', function (e) {
-                    if (e.key === 'Escape' && document.contains(modal)) {
-                        closeModal();
-                    }
-                });
-            });
-        </script>
     @endif
+@endforeach
+
+<div id="role-change-confirm-modal" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="role-change-confirm-title" aria-describedby="role-change-confirm-message">
+    <div class="w-full max-w-md space-y-5 rounded-xl border border-base-content/10 bg-base-100 p-6 text-base-content shadow-2xl">
+        <div class="flex items-start gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-full bg-warning/15 text-warning">
+                <span class="icon-[tabler--user-shield] size-5"></span>
+            </div>
+            <div>
+                <h2 id="role-change-confirm-title" class="text-lg font-semibold">Confirm role change</h2>
+                <p id="role-change-confirm-message" class="mt-1 text-sm text-base-content/70"></p>
+            </div>
+        </div>
+        <div class="flex justify-end gap-2">
+            <button type="button" id="role-change-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="button" id="role-change-confirm" class="btn btn-primary btn-sm">Change role</button>
+        </div>
+    </div>
+</div>
+
+    <div id="temporary-password-dialog" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="temporary-password-title">
+        <div class="w-full max-w-lg space-y-4 rounded-xl border border-base-content/10 bg-base-100 p-6 text-base-content shadow-2xl">
+            <div>
+                <h2 id="temporary-password-title" class="text-lg font-semibold">Temporary password for <span data-reset-name></span></h2>
+                <p class="mt-1 text-sm text-base-content/70" data-reset-email></p>
+            </div>
+
+            <p class="text-sm">This password is shown only on this confirmation. Share it privately with the user. They must change it at their next sign-in.</p>
+
+            <div class="space-y-1">
+                <label for="temporary-password-result" class="text-sm font-semibold">Temporary password</label>
+                <input id="temporary-password-result" type="text" class="input input-bordered w-full font-mono" readonly autocomplete="off">
+                <p class="text-xs text-base-content/70">Expires <span data-reset-expiry></span>.</p>
+            </div>
+
+            <div class="flex justify-end">
+                <button type="button" class="btn btn-primary btn-sm" data-close-temporary-password>Done</button>
+            </div>
+        </div>
+    </div>
 
     <script>
         document.addEventListener('DOMContentLoaded', function () {
@@ -571,11 +408,84 @@
                 updateBranchRequirement();
             }
 
+            const roleChangeModal = document.getElementById('role-change-confirm-modal');
+            const roleChangeMessage = document.getElementById('role-change-confirm-message');
+            const roleChangeCancel = document.getElementById('role-change-cancel');
+            const roleChangeConfirm = document.getElementById('role-change-confirm');
+            let pendingRoleSelect = null;
+
+            function closeRoleChangeModal(restoreRole = true) {
+                roleChangeModal.classList.add('hidden');
+                roleChangeModal.classList.remove('flex');
+
+                if (restoreRole && pendingRoleSelect) {
+                    pendingRoleSelect.value = pendingRoleSelect.dataset.currentRole;
+                    pendingRoleSelect.focus();
+                }
+
+                pendingRoleSelect = null;
+            }
+
+            document.querySelectorAll('[data-role-confirm]').forEach(select => {
+                select.addEventListener('change', () => {
+                    if (select.value === select.dataset.currentRole) return;
+
+                    pendingRoleSelect = select;
+                    const selectedRole = select.selectedOptions[0]?.textContent.trim() || select.value;
+                    roleChangeMessage.textContent = `Are you sure you want to change the role of '${select.dataset.userName}' from ${select.dataset.currentRole} to ${selectedRole}?`;
+                    roleChangeModal.classList.remove('hidden');
+                    roleChangeModal.classList.add('flex');
+                    roleChangeCancel.focus();
+                });
+            });
+
+            roleChangeCancel.addEventListener('click', () => closeRoleChangeModal());
+            roleChangeConfirm.addEventListener('click', () => {
+                if (!pendingRoleSelect) return;
+
+                const form = pendingRoleSelect.form;
+                pendingRoleSelect.dataset.currentRole = pendingRoleSelect.value;
+                closeRoleChangeModal(false);
+                form.requestSubmit();
+            });
+            roleChangeModal.addEventListener('click', event => {
+                if (event.target === roleChangeModal) closeRoleChangeModal();
+            });
+            document.addEventListener('keydown', event => {
+                if (event.key === 'Escape' && !roleChangeModal.classList.contains('hidden')) {
+                    event.preventDefault();
+                    closeRoleChangeModal();
+                }
+            });
+
+            const resultDialog = document.getElementById('temporary-password-dialog');
+            const resultPassword = document.getElementById('temporary-password-result');
+            let resetTrigger;
+
+            function closeResultDialog() {
+                resultDialog.classList.add('hidden');
+                resultDialog.classList.remove('flex');
+                resultPassword.value = '';
+                resetTrigger?.focus();
+            }
+
+            resultDialog.querySelector('[data-close-temporary-password]').addEventListener('click', closeResultDialog);
+            resultDialog.addEventListener('click', event => {
+                if (event.target === resultDialog) closeResultDialog();
+            });
+
+            window.addEventListener('pagehide', () => {
+                resultPassword.value = '';
+                resultDialog.classList.add('hidden');
+                resultDialog.classList.remove('flex');
+            });
+
             document.querySelectorAll('[data-open-reset-modal]').forEach(btn => {
                 btn.addEventListener('click', function () {
                     const modalId = this.getAttribute('data-open-reset-modal');
                     const modal = document.getElementById(modalId);
                     if (modal) {
+                        resetTrigger = this;
                         modal.classList.remove('hidden');
                         modal.classList.add('flex');
                         modal.querySelector('input[name="password"]')?.focus();
@@ -584,24 +494,88 @@
             });
 
             document.querySelectorAll('.reset-password-modal').forEach(modal => {
-                function closeResetModal() {
+                const form = modal.querySelector('[data-password-reset]');
+                const submit = form.querySelector('[type="submit"]');
+                const error = form.querySelector('[data-reset-error]');
+
+                function closeResetModal(restoreFocus = true) {
+                    if (submit.disabled) return;
+
                     modal.classList.add('hidden');
                     modal.classList.remove('flex');
+                    form.reset();
+                    error.textContent = '';
+                    error.classList.add('hidden');
+
+                    if (restoreFocus) resetTrigger?.focus();
                 }
 
                 modal.querySelectorAll('[data-close-reset-modal]').forEach(closeBtn => {
-                    closeBtn.addEventListener('click', closeResetModal);
+                    closeBtn.addEventListener('click', () => closeResetModal());
                 });
 
-                modal.addEventListener('click', function (e) {
-                    if (e.target === modal) {
+                modal.addEventListener('click', (event) => {
+                    if (event.target === modal) closeResetModal();
+                });
+
+                document.addEventListener('keydown', (event) => {
+                    if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
                         closeResetModal();
+                    }
+                    if (event.key === 'Escape' && !resultDialog.classList.contains('hidden')) {
+                        closeResultDialog();
                     }
                 });
 
-                document.addEventListener('keydown', function (e) {
-                    if (e.key === 'Escape' && !modal.classList.contains('hidden')) {
-                        closeResetModal();
+                form.addEventListener('submit', async (event) => {
+                    event.preventDefault();
+                    if (submit.disabled) return;
+
+                    submit.disabled = true;
+                    error.textContent = '';
+                    error.classList.add('hidden');
+
+                    try {
+                        const response = await fetch(form.action, {
+                            method: 'POST',
+                            body: new FormData(form),
+                            headers: {
+                                Accept: 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                            },
+                            cache: 'no-store',
+                        });
+
+                        if (response.status === 422) {
+                            const validation = await response.json();
+                            error.textContent = validation.errors?.password?.[0] ?? validation.errors?.user?.[0] ?? validation.message;
+                            error.classList.remove('hidden');
+                            return;
+                        }
+
+                        if (!response.ok) throw new Error(`Password reset failed (${response.status}).`);
+
+                        if (!response.headers.get('content-type')?.includes('application/json')) {
+                            throw new Error('The server did not return the temporary password confirmation.');
+                        }
+
+                        const result = await response.json();
+                        resultDialog.querySelector('[data-reset-name]').textContent = result.name;
+                        resultDialog.querySelector('[data-reset-email]').textContent = result.email;
+                        resultDialog.querySelector('[data-reset-expiry]').textContent = result.expires_at;
+                        resultPassword.value = result.temporary_password;
+
+                        submit.disabled = false;
+                        closeResetModal(false);
+                        resultDialog.classList.remove('hidden');
+                        resultDialog.classList.add('flex');
+                        resultDialog.querySelector('[data-close-temporary-password]')?.focus();
+                    } catch (exception) {
+                        resultPassword.value = '';
+                        error.textContent = exception.message || 'The reset confirmation could not be loaded. Check your session and try again.';
+                        error.classList.remove('hidden');
+                    } finally {
+                        submit.disabled = false;
                     }
                 });
             });
