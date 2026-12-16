@@ -165,17 +165,18 @@ class ViewerRolePermissionsTest extends TestCase
         $this->actingAs($viewer)->get(route('gmr.summary'))->assertOk();
     }
 
-    public function test_viewer_can_download_amr_and_pmr_exports(): void
+    public function test_viewer_cannot_download_reports(): void
     {
         $viewer = User::factory()->create([
             'role' => 'VIEWER',
             'must_change_password' => false,
         ]);
 
-        $this->actingAs($viewer)->get(route('amr.export.excel'))->assertOk();
-        $this->actingAs($viewer)->get(route('amr.export.pdf'))->assertOk();
-        $this->actingAs($viewer)->get(route('pmr.export.excel'))->assertOk();
-        $this->actingAs($viewer)->get(route('pmr.export.pdf'))->assertOk();
+        $this->actingAs($viewer)->get(route('amr.export.excel'))->assertForbidden();
+        $this->actingAs($viewer)->get(route('amr.export.pdf'))->assertForbidden();
+        $this->actingAs($viewer)->get(route('pmr.export.excel'))->assertForbidden();
+        $this->actingAs($viewer)->get(route('pmr.export.pdf'))->assertForbidden();
+        $this->get(route('gmr.summary.export.excel'))->assertForbidden();
     }
 
     public function test_viewer_with_assigned_branch_is_scoped_to_that_branch(): void

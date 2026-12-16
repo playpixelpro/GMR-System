@@ -48,6 +48,7 @@ class RmecActionAndGateTest extends TestCase
 
         $this->staff = User::factory()->create([
             'role' => 'STAFF',
+            'branch_id' => $this->branch->id,
             'must_change_password' => false,
         ]);
     }

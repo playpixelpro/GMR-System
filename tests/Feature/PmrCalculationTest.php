@@ -24,7 +24,7 @@ class PmrCalculationTest extends TestCase
         $this->service = app(PmrCalculationService::class);
 
         $user = User::factory()->create([
-            'role' => 'staff',
+            'role' => 'RMEC',
             'must_change_password' => false,
             'is_active' => true,
         ]);

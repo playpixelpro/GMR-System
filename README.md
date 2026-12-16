@@ -231,9 +231,9 @@ MAIL_FROM_NAME="${APP_NAME}"
 
 BREVO_SMTP_HOST=smtp-relay.brevo.com
 BREVO_SMTP_PORT=587
-BREVO_SMTP_SCHEME=tls
+BREVO_SMTP_SCHEME=smtp
 BREVO_SMTP_USERNAME=your-brevo-login
-BREVO_SMTP_PASSWORD=your-brevo-master-key
+BREVO_SMTP_PASSWORD=your-brevo-smtp-key
 BREVO_SMTP_EHLO_DOMAIN=yourdomain.com
 ```
 

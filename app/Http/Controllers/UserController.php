@@ -6,14 +6,17 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
 use App\Notifications\TemporaryPasswordNotification;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class UserController extends Controller
@@ -65,42 +68,24 @@ class UserController extends Controller
             'branch_id' => $user->branch_id,
         ], 'user', "User account '{$user->name}' created");
 
-        $emailSent = false;
-        try {
-            $user->notify(new TemporaryPasswordNotification($temporaryPassword));
-            $emailSent = true;
-        } catch (\Throwable $e) {
-            report($e);
-        }
-
-        $status = 'User created successfully. The user must change their temporary password upon first login.';
-        if (! $emailSent) {
-            $status .= ' Email delivery is unavailable; share the one-time credentials shown on the users page directly with the user.';
-        }
-
-        return back()
-            ->with('status', $status)
-            ->with('credentials_modal', [
-                'type' => 'created',
-                'name' => $user->name,
-                'email' => $user->email,
-                'role' => $user->role,
-                'temporary_password' => $temporaryPassword,
-                'login_url' => route('login'),
-                'email_sent' => $emailSent,
-                'expires_at' => $user->temporary_password_expires_at?->format('M d, Y h:i A'),
-            ]);
+        return $this->sendTemporaryPassword($user, $temporaryPassword, 'User created successfully. The user must change their temporary password upon first login.');
     }
 
-    public function resetPassword(Request $request, User $user): RedirectResponse
+    public function resetPassword(Request $request, User $user): Response|JsonResponse
     {
         /** @var User|null $currentUser */
         $currentUser = Auth::user();
         abort_unless($currentUser?->hasRole('ADMINISTRATOR'), 403);
 
         if ($user->id === $currentUser->id) {
-            return back()->withErrors([
+            throw ValidationException::withMessages([
                 'user' => 'You cannot reset your own password from user management. Please use Profile settings.',
+            ]);
+        }
+
+        if (! $user->is_active || $user->isRegistrationPending()) {
+            throw ValidationException::withMessages([
+                'user' => 'Password resets are available only for active, approved accounts.',
             ]);
         }
 
@@ -112,52 +97,46 @@ class UserController extends Controller
             ? $validated['password']
             : Str::password(16);
 
-        $isAwaiting = $user->isAwaitingActivation();
-
         $user->forceFill([
             'password' => $temporaryPassword,
             'must_change_password' => true,
             'temporary_password_expires_at' => now()->addDays(7),
+            'remember_token' => null,
         ])->save();
+        Password::deleteToken($user);
+        $user->revokeDatabaseSessions();
 
-        AuditLog::record($isAwaiting ? 'TEMPORARY_PASSWORD_RESENT' : 'TEMPORARY_PASSWORD_RESET', $user, [
+        AuditLog::record('TEMPORARY_PASSWORD_RESET', $user, [
             'reset_by' => $currentUser->id,
             'email' => $user->email,
         ], 'user', 'Temporary password reset for user');
 
-        $emailSent = false;
-        try {
-            $user->notify(new TemporaryPasswordNotification($temporaryPassword));
-            $emailSent = true;
-        } catch (\Throwable $e) {
-            report($e);
-        }
-
-        if ($emailSent) {
-            $status = $isAwaiting
-                ? 'A new temporary password was emailed to the user.'
-                : "A new temporary password was emailed to {$user->name}.";
-        } else {
-            $status = "A new temporary password was generated for {$user->name}. Email delivery is unavailable; share the one-time credentials shown on the users page directly with the user.";
-        }
-
-        return back()
-            ->with('status', $status)
-            ->with('credentials_modal', [
-                'type' => $isAwaiting ? 'resent' : 'reset',
+        if ($request->expectsJson()) {
+            return response()->json([
                 'name' => $user->name,
                 'email' => $user->email,
-                'role' => $user->role,
                 'temporary_password' => $temporaryPassword,
-                'login_url' => route('login'),
-                'email_sent' => $emailSent,
-                'expires_at' => $user->temporary_password_expires_at?->format('M d, Y h:i A'),
-            ]);
+                'expires_at' => $user->temporary_password_expires_at->format('M j, Y g:i A'),
+            ])->header('Cache-Control', 'private, no-store, max-age=0');
+        }
+
+        return response()->view('users.temporary-password', [
+            'user' => $user,
+            'temporaryPassword' => $temporaryPassword,
+        ])->header('Cache-Control', 'private, no-store, max-age=0');
     }
 
-    public function resendTemporaryPassword(Request $request, User $user): RedirectResponse
+    private function sendTemporaryPassword(User $user, string $password, string $status): RedirectResponse
     {
-        return $this->resetPassword($request, $user);
+        try {
+            $user->notify(new TemporaryPasswordNotification($password));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withErrors(['user' => 'Email delivery failed. Use Reset password to generate a temporary password you can give directly to the user.']);
+        }
+
+        return back()->with('status', $status);
     }
 
     public function profile(): View
@@ -191,10 +170,17 @@ class UserController extends Controller
             $user->must_change_password = false;
             $user->temporary_password_expires_at = null;
             $user->activated_at = $user->activated_at ?? now();
+            $user->remember_token = null;
             AuditLog::record('PASSWORD_CHANGED', $user, [], 'user', 'Password changed from profile settings');
         }
 
         $user->save();
+
+        if (! empty($validated['password'])) {
+            Password::deleteToken($user);
+            $user->revokeDatabaseSessions($request->session()->getId());
+            $request->session()->regenerate(true);
+        }
 
         return back()->with('status', 'Profile updated.');
     }
@@ -204,7 +190,9 @@ class UserController extends Controller
         /** @var User|null $currentUser */
         $currentUser = Auth::user();
         abort_unless($currentUser?->hasRole('ADMINISTRATOR'), 403);
-        $user->update(['is_active' => false, 'disabled_at' => now()]);
+        $user->forceFill(['is_active' => false, 'disabled_at' => now(), 'remember_token' => null])->save();
+        Password::deleteToken($user);
+        $user->revokeDatabaseSessions();
         AuditLog::record('USER_DISABLED', $user, [], 'user', "User account '{$user->name}' disabled");
 
         return back()->with('status', 'User disabled.');
@@ -216,7 +204,7 @@ class UserController extends Controller
         $currentUser = Auth::user();
         abort_unless($currentUser?->hasRole('ADMINISTRATOR'), 403);
 
-        if (! $user->isRegistrationPending()) {
+        if (! $user->isRegistrationPending() || $user->isRegistrationExpired() || $user->disabled_at !== null || $user->branch_id === null) {
             return back()->withErrors([
                 'user' => 'This account does not have a pending registration to confirm.',
             ]);
@@ -225,13 +213,27 @@ class UserController extends Controller
         $user->forceFill([
             'registration_confirmed_at' => now(),
             'registration_expires_at' => null,
+            'is_active' => true,
+            'password' => Str::password(32),
+            'must_change_password' => true,
+            'temporary_password_expires_at' => null,
+            'remember_token' => null,
         ])->save();
+        $user->revokeDatabaseSessions();
 
         AuditLog::record('USER_REGISTRATION_CONFIRMED', $user, [
             'confirmed_by' => $currentUser->id,
         ], 'user', "Registration confirmed permanent for '{$user->name}'");
 
-        return back()->with('status', "Registration for {$user->name} has been confirmed as permanent.");
+        try {
+            $user->sendPasswordResetNotification(Password::createToken($user));
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->withErrors(['user' => 'Registration was approved. Email delivery failed. Use Reset password to give the user a temporary password directly.']);
+        }
+
+        return back()->with('status', "Registration for {$user->name} was approved and a password setup link was sent.");
     }
 
     public function unlockEdit(Request $request, User $user): RedirectResponse
@@ -338,11 +340,11 @@ class UserController extends Controller
         abort_unless($currentUser?->hasRole('ADMINISTRATOR'), 403);
 
         $validated = $request->validate([
-            'branch_id' => ['nullable', 'exists:branches,id'],
+            'branch_id' => ['nullable', Rule::requiredIf($user->hasRole('STAFF')), 'exists:branches,id'],
         ]);
 
         $user->update([
-            'branch_id' => $validated['branch_id'] ?: null,
+            'branch_id' => $validated['branch_id'] ?? null,
         ]);
 
         AuditLog::record('USER_BRANCH_UPDATED', $user, [
@@ -370,6 +372,9 @@ class UserController extends Controller
         ]);
 
         $newRole = $validated['role'];
+        if ($newRole === 'STAFF' && $user->branch_id === null) {
+            return back()->withErrors(['role' => 'Assign a branch before changing this account to Staff.']);
+        }
         $oldRole = $user->role;
 
         if ($oldRole === $newRole) {

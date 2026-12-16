@@ -87,11 +87,13 @@ class EmrDashboardController extends Controller
                 ]);
 
                 foreach ($rows as $row) {
+                    $labels = array_map(
+                        fn ($value) => is_string($value) && preg_match('/^[\s]*[=+@-]/u', $value) ? "'".$value : $value,
+                        [$row['branch'], $row['warehouse'], $row['pile'], $row['variety']],
+                    );
+
                     fputcsv($handle, [
-                        $row['branch'],
-                        $row['warehouse'],
-                        $row['pile'],
-                        $row['variety'],
+                        ...$labels,
                         $row['age'],
                         $row['volume'],
                         $row['volume_bags'],
@@ -101,7 +103,7 @@ class EmrDashboardController extends Controller
                         $row['pmr'],
                         $row['emr_display'],
                         $row['status'],
-                    ]);
+                    ], escape: '');
                 }
 
                 fclose($handle);

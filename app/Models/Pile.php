@@ -117,6 +117,11 @@ class Pile extends Model
         return $this->hasMany(Milling::class);
     }
 
+    public function testMillingReports(): HasMany
+    {
+        return $this->hasMany(TestMillingReport::class);
+    }
+
     /**
      * A pile is permanently locked once its GMR has been approved by the
      * Central Office. While locked, no AMR/PMR/GMR changes are permitted.

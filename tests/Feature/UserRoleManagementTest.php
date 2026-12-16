@@ -74,6 +74,7 @@ class UserRoleManagementTest extends TestCase
 
         $admin2 = User::factory()->create([
             'role' => 'ADMINISTRATOR',
+            'branch_id' => Branch::create(['name' => 'Assigned Branch'])->id,
             'must_change_password' => false,
         ]);
 
@@ -127,6 +128,7 @@ class UserRoleManagementTest extends TestCase
         // If there are 2 admins, one can demote the other.
         $admin2 = User::factory()->create([
             'role' => 'ADMINISTRATOR',
+            'branch_id' => Branch::create(['name' => 'Assigned Branch'])->id,
             'must_change_password' => false,
         ]);
         // Demote admin2 -> succeeds (leaving 1 admin)

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\ReportValueBinder;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
@@ -21,7 +22,7 @@ class GmrSummaryExportService
      */
     public function exportExcel(Collection $rows, array $filters = []): StreamedResponse
     {
-        $spreadsheet = new Spreadsheet;
+        $spreadsheet = (new Spreadsheet)->setValueBinder(new ReportValueBinder);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('GMR Summary');
 

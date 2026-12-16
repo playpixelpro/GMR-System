@@ -140,7 +140,7 @@ duplicating or conflicting policies between layers.
 These observations are not a guarantee that each control is correct in every
 deployment or fully covered by tests.
 
-## Review scope and limitations
+## Review scope and limitation
 
 The review inspected the Laravel routes, selected authentication and user
 management code, application bootstrap, session/auth configuration, the

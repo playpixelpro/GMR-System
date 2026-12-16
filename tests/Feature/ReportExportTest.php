@@ -23,7 +23,7 @@ class ReportExportTest extends TestCase
         parent::setUp();
 
         $this->user = User::factory()->create([
-            'role' => 'staff',
+            'role' => 'RMEC',
             'must_change_password' => false,
             'temporary_password_expires_at' => null,
             'is_active' => true,

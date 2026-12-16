@@ -43,6 +43,7 @@
                 </div>
             </div>
         </div>
+        @can('export-trial-reports')
         <a href="{{ route('amr.export.excel', request()->query()) }}" class="btn btn-outline btn-success btn-sm" title="Export AMR report to Excel (.xlsx)">
             <span class="icon-[tabler--file-spreadsheet] size-4"></span>
             Excel Export
@@ -51,11 +52,15 @@
             <span class="icon-[tabler--file-type-pdf] size-4"></span>
             PDF Download
         </a>
-        <a href="{{ route('records.create', ['type' => 'amr']) }}"
-            class="btn btn-secondary btn-sm">
-            <span class="icon-[tabler--plus] size-4"></span>
-            Add AMR Trial
-        </a>
+        @endcan
+        @can('access-data-entry')
+            <x-test-milling-report-picker type="amr" :piles="$testMillingPiles" />
+            <a href="{{ route('records.create', ['type' => 'amr']) }}"
+                class="btn btn-secondary btn-sm">
+                <span class="icon-[tabler--plus] size-4"></span>
+                Add AMR Trial
+            </a>
+        @endcan
     </div>
 </div>
 
@@ -388,7 +393,7 @@
                         <span>Edit</span>
                       </a>
                     @endif
-                    @if (auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))
+                    @if ($pile && auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))
                       <div class="dropdown relative inline-flex [--placement:bottom-end]">
                         <button id="amr-actions-{{ $pile->id }}" type="button" class="dropdown-toggle btn btn-primary btn-xs inline-flex items-center gap-1 cursor-pointer" aria-haspopup="menu" aria-expanded="false" aria-label="AMR actions" title="Choose AMR action">
                           <span class="icon-[tabler--check] size-3.5"></span>

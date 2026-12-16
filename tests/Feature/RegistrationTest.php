@@ -4,9 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Branch;
 use App\Models\User;
-use App\Notifications\TemporaryPasswordNotification;
+use App\Notifications\ResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -27,11 +26,10 @@ class RegistrationTest extends TestCase
 
     public function test_registration_confirmation_page_advises_checking_email(): void
     {
-        $this->get(route('register.confirmation', ['email' => 'new.staff@example.com']))
+        $this->get(route('register.confirmation'))
             ->assertOk()
-            ->assertSee('Check your email')
-            ->assertSee('new.staff@example.com')
-            ->assertSee('temporary login credentials');
+            ->assertSee('Registration submitted')
+            ->assertSee('An Administrator must approve');
     }
 
     public function test_guest_can_register_as_a_staff_user_with_an_8_hour_window(): void
@@ -43,25 +41,21 @@ class RegistrationTest extends TestCase
             'name' => 'New Staff',
             'email' => 'new.staff@example.com',
             'branch_id' => $branch->id,
-        ])->assertRedirect(route('register.confirmation', ['email' => 'new.staff@example.com']));
+        ])->assertRedirect(route('register.confirmation'));
 
         $user = User::where('email', 'new.staff@example.com')->firstOrFail();
 
         $this->assertSame('STAFF', $user->role);
         $this->assertSame($branch->id, $user->branch_id);
-        $this->assertTrue($user->is_active);
+        $this->assertFalse($user->is_active);
         $this->assertTrue($user->must_change_password);
-        $this->assertNotNull($user->temporary_password_expires_at);
+        $this->assertNull($user->temporary_password_expires_at);
         $this->assertTrue($user->isRegistrationPending());
         $this->assertNotNull($user->registration_expires_at);
         $this->assertGreaterThan(now()->addHours(7), $user->registration_expires_at);
         $this->assertLessThanOrEqual(now()->addHours(9), $user->registration_expires_at);
 
-        Notification::assertSentTo(
-            $user,
-            TemporaryPasswordNotification::class,
-            fn (TemporaryPasswordNotification $notification): bool => Hash::check($notification->temporaryPassword, $user->password),
-        );
+        Notification::assertNothingSent();
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'USER_REGISTERED',
@@ -92,25 +86,20 @@ class RegistrationTest extends TestCase
             ->assertStatus(429);
     }
 
-    public function test_registered_user_can_log_in_with_temporary_password(): void
+    public function test_pending_registration_cannot_log_in_even_with_the_correct_password(): void
     {
-        Notification::fake();
         $branch = Branch::create(['name' => 'Cebu Branch']);
-
-        $this->post(route('register.store'), [
-            'name' => 'New Staff',
-            'email' => 'new.staff@example.com',
+        $user = User::factory()->create([
+            'role' => 'STAFF',
             'branch_id' => $branch->id,
+            'registration_expires_at' => now()->addHours(8),
         ]);
 
-        $user = User::where('email', 'new.staff@example.com')->firstOrFail();
-        $notification = Notification::sent($user, TemporaryPasswordNotification::class)->first();
-        $temporaryPassword = $notification->temporaryPassword;
-
         $this->post(route('login.store'), [
-            'email' => 'new.staff@example.com',
-            'password' => $temporaryPassword,
-        ])->assertRedirect(route('password.change'));
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertSessionHasErrors('email');
+        $this->assertGuest();
     }
 
     public function test_expired_registration_is_disabled_and_blocks_login(): void
@@ -137,6 +126,7 @@ class RegistrationTest extends TestCase
 
     public function test_administrator_can_confirm_a_registration_as_permanent(): void
     {
+        Notification::fake();
         $admin = User::factory()->create([
             'role' => 'ADMINISTRATOR',
             'must_change_password' => false,
@@ -158,11 +148,30 @@ class RegistrationTest extends TestCase
         $this->assertNull($user->registration_expires_at);
         $this->assertNotNull($user->registration_confirmed_at);
         $this->assertFalse($user->isRegistrationPending());
+        Notification::assertSentTo($user, ResetPasswordNotification::class);
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'USER_REGISTRATION_CONFIRMED',
             'auditable_id' => $user->id,
         ]);
+
+        $notification = Notification::sent($user, ResetPasswordNotification::class)->sole();
+        $this->post(route('logout'));
+        $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ])->assertSessionHasErrors('email');
+        $this->post(route('password.update'), [
+            'email' => $user->email,
+            'token' => $notification->token,
+            'password' => 'StaffPassword123!',
+            'password_confirmation' => 'StaffPassword123!',
+        ])->assertSessionHasNoErrors();
+        $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'StaffPassword123!',
+        ])->assertRedirect(route('home'));
+        $this->get(route('amr.index'))->assertOk();
     }
 
     public function test_non_administrator_cannot_confirm_a_registration(): void

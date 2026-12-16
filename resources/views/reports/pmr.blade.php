@@ -43,6 +43,7 @@
                 </div>
             </div>
         </div>
+        @can('export-trial-reports')
         <a href="{{ route('pmr.export.excel', request()->query()) }}" class="btn btn-outline btn-success btn-sm" title="Export PMR report to Excel (.xlsx)">
             <span class="icon-[tabler--file-spreadsheet] size-4"></span>
             Excel Export
@@ -51,6 +52,8 @@
             <span class="icon-[tabler--file-type-pdf] size-4"></span>
             PDF Download
         </a>
+        @endcan
+        <x-test-milling-report-picker type="pmr" :piles="$testMillingPiles" />
         <a href="{{ route('records.create', ['type' => 'pmr']) }}"
             class="btn btn-secondary btn-sm">
             <span class="icon-[tabler--plus] size-4"></span>
@@ -362,7 +365,7 @@
                         <span>Edit</span>
                       </a>
                     @endif
-                    @if (auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))
+                    @if ($pile && auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))
                       @php
                         $reestablishment = app(\App\Services\PmrCalculationService::class)->evaluateReestablishment($pmrRateValue, $amrRateValue);
                         $pmrCanRecommend = $calculation->isValid && ! $reestablishment['requires_reestablishment'];

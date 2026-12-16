@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Pile;
+use App\Support\ReportValueBinder;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response;
 use Illuminate\Support\Collection;
@@ -24,7 +25,7 @@ class AmrExportService
      */
     public function exportExcel(Collection $recordGroups, array $filters = []): StreamedResponse
     {
-        $spreadsheet = new Spreadsheet;
+        $spreadsheet = (new Spreadsheet)->setValueBinder(new ReportValueBinder);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('AMR Report');
 

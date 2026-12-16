@@ -100,7 +100,7 @@
                             </a>
                         </li>
                     @endunless
-                    @php($isReportActive = request()->routeIs('amr.*', 'pmr.*', 'emr.*', 'gmr.summary', 'gmr.report.*', 'gmr-approvals.*'))
+                    @php($isReportActive = request()->routeIs('amr.*', 'pmr.*', 'emr.*', 'gmr.summary', 'gmr.report.*', 'gmr-approvals.*', 'test-milling-reports.*'))
                     <li class="dropdown relative {{ $isReportActive ? 'open' : '' }} [--adaptive:none] [--strategy:static]" data-flyout-title="Reports">
                         <button id="reports-dropdown" type="button" class="dropdown-toggle {{ $isReportActive ? 'menu-active' : '' }}" aria-haspopup="menu" aria-expanded="{{ $isReportActive ? 'true' : 'false' }}" aria-label="Reports" title="Reports">
                             <span class="icon-[tabler--report-analytics] size-5"></span>
@@ -110,6 +110,7 @@
                         <ul class="dropdown-menu mt-0 shadow-none dropdown-open:opacity-100 {{ $isReportActive ? 'block' : 'hidden' }} min-w-60" role="menu" aria-orientation="vertical" aria-labelledby="reports-dropdown">
                             <li><a href="{{ route('amr.index') }}" class="{{ request()->routeIs('amr.*') ? 'menu-active' : '' }}"><span class="icon-[tabler--chart-bar] size-5"></span>AMR Report</a></li>
                             <li><a href="{{ route('pmr.index') }}" class="{{ request()->routeIs('pmr.*') ? 'menu-active' : '' }}"><span class="icon-[tabler--chart-dots] size-5"></span>PMR Report</a></li>
+                            <li><a href="{{ route('test-milling-reports.index') }}" class="{{ request()->routeIs('test-milling-reports.*') ? 'menu-active' : '' }}"><span class="icon-[tabler--clipboard-data] size-5"></span>Test Milling Report</a></li>
                             <li><a href="{{ route('emr.index') }}" class="{{ request()->routeIs('emr.*') ? 'menu-active' : '' }}"><span class="icon-[tabler--chart-arrows] size-5"></span>Expected Milling Recovery</a></li>
                             <li><a href="{{ route('gmr.summary') }}" class="{{ request()->routeIs('gmr.summary') ? 'menu-active' : '' }}"><span class="icon-[tabler--chart-dots] size-5"></span>GMR Summary</a></li>
                             @if (auth()->user()?->hasRole('RMEC', 'ADMINISTRATOR'))

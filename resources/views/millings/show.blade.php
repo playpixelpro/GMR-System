@@ -119,7 +119,7 @@
     </div>
 @endcan
 
-@can('record-milling-progress')
+@can('record-milling-progress', $milling)
     @if (in_array($milling->status, ['assigned', 'ongoing'], true))
         <div class="mb-5 card border border-base-content/10 bg-base-100 p-4 text-black shadow-sm">
             <h2 class="mb-3 text-sm font-semibold uppercase text-black">Log Accomplishment</h2>

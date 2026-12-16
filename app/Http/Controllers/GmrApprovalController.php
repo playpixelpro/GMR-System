@@ -27,9 +27,9 @@ class GmrApprovalController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
-        $isStaff = $user && $user->hasRole('STAFF') && $user->branch_id;
+        $isBranchRestricted = $user->isBranchRestricted();
 
-        $branchId = $isStaff
+        $branchId = $isBranchRestricted
             ? (int) $user->branch_id
             : ($request->integer('branch_id') ?: null);
 
@@ -43,7 +43,7 @@ class GmrApprovalController extends Controller
             ->paginate(20)
             ->withQueryString();
 
-        $branches = $isStaff
+        $branches = $isBranchRestricted
             ? Branch::whereKey($user->branch_id)->orderBy('name')->get(['id', 'name'])
             : Branch::orderBy('name')->get(['id', 'name']);
 

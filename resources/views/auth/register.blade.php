@@ -45,7 +45,7 @@
         </label>
 
         <x-alert-box type="info" size="sm">
-            Your account is active for <strong>8 hours</strong> from creation. It will be disabled if an Administrator does not confirm it within that time.
+            An Administrator must approve your branch assignment within <strong>8 hours</strong>. You can sign in after approval and password setup.
         </x-alert-box>
 
         <button class="btn btn-primary w-full" type="submit">Register</button>

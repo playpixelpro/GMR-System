@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
@@ -37,6 +38,23 @@ class PasswordResetTest extends TestCase
     {
         $this->post(route('password.email'), ['email' => 'nobody@example.com'])
             ->assertSessionHas('status');
+    }
+
+    public function test_unavailable_mail_does_not_expose_whether_an_account_exists(): void
+    {
+        Exceptions::fake();
+        config(['mail.default' => 'unavailable-mailer']);
+        $user = User::factory()->create();
+
+        $this->post(route('password.email'), ['email' => $user->email])
+            ->assertRedirect()
+            ->assertSessionHas('status', fn (string $status) => str_contains($status, 'contact an Administrator'));
+        $status = session('status');
+
+        $this->post(route('password.email'), ['email' => 'nobody@example.com'])
+            ->assertRedirect()
+            ->assertSessionHas('status', $status);
+        $this->assertTrue(Hash::check('password', $user->fresh()->password));
     }
 
     public function test_guest_can_view_the_reset_password_page(): void
