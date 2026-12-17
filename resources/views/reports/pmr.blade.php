@@ -735,6 +735,17 @@
             Add PMR Trials
           </a>
         @endif
+        @if ($pile)
+          <a href="{{ route('pmr.breakdown.pile.pdf', $pile) }}" class="btn btn-outline btn-primary btn-sm" title="Download this PMR computation breakdown as PDF">
+            <span class="icon-[tabler--file-type-pdf] size-4"></span>
+            Generate PDF
+          </a>
+        @elseif ($firstRecord)
+          <a href="{{ route('pmr.breakdown.record.pdf', $firstRecord) }}" class="btn btn-outline btn-primary btn-sm" title="Download this PMR computation breakdown as PDF">
+            <span class="icon-[tabler--file-type-pdf] size-4"></span>
+            Generate PDF
+          </a>
+        @endif
         <button type="button" class="btn btn-soft btn-secondary btn-sm cursor-pointer" data-close-modal="{{ $modalId }}">Close</button>
       </div>
     </div>
