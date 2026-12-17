@@ -18,6 +18,29 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class AmrExportService
 {
     /**
+     * Generate a one-page PDF for a single AMR computation breakdown.
+     *
+     * @param  array<string, mixed>  $group
+     */
+    public function exportBreakdownPdf(array $group): Response
+    {
+        $pdf = Pdf::loadView('reports.pdf.amr-breakdown', [
+            'group' => $group,
+            'generatedAt' => now()->format('F d, Y h:i A'),
+            'logoDataUri' => 'data:image/webp;base64,'.base64_encode(
+                (string) file_get_contents(public_path('new-nfa-logo.webp')),
+            ),
+        ]);
+
+        $pdf->setPaper('a4', 'portrait');
+        $pdf->setOption('isRemoteEnabled', false);
+
+        $recordId = $group['records']->first()?->id ?? 'report';
+
+        return $pdf->download('AMR_Breakdown_'.$recordId.'_'.now()->format('Y-m-d_His').'.pdf');
+    }
+
+    /**
      * Generate and stream an Excel (.xlsx) file for the AMR report.
      *
      * @param  Collection<int, mixed>  $recordGroups

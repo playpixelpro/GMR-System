@@ -7,7 +7,7 @@
     <div class="flex items-start justify-between gap-4">
         <div>
             <h1 class="text-2xl font-semibold">Edit Miller Profile</h1>
-            <p class="mt-1 text-sm text-base-content/70">Update the name, category, or 12-hour milling capacity used by the combobox dropdowns.</p>
+            <p class="mt-1 text-sm text-base-content/70">Update the miller name, address, category, and 12-hour milling capacity used by reports and assignments.</p>
         </div>
         <a href="{{ route('settings.millers') }}" class="btn btn-outline btn-sm sm:btn-md gap-2">
             <span class="icon-[tabler--arrow-left] size-5"></span>
@@ -37,6 +37,12 @@
             <label class="text-xs font-semibold text-base-content/70">Miller / Rice Mill Name</label>
             <input class="input w-full" type="text" name="name" value="{{ old('name', $miller->name) }}" maxlength="191" required>
             @error('name') <span class="text-xs text-error">{{ $message }}</span> @enderror
+        </div>
+
+        <div class="space-y-1">
+            <label class="text-xs font-semibold text-base-content/70">Address of Rice Mill</label>
+            <input class="input w-full" type="text" name="address" value="{{ old('address', $miller->address) }}" maxlength="191" placeholder="Street, barangay, city / municipality">
+            @error('address') <span class="text-xs text-error">{{ $message }}</span> @enderror
         </div>
 
         <div class="space-y-1">

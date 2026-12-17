@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\AmrRecord;
 use App\Models\Branch;
+use App\Models\Miller;
 use App\Models\Pile;
 use App\Models\PmrRecord;
 use App\Models\TestMillingReport;
 use App\Models\Warehouse;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -16,6 +18,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class TestMillingReportController extends Controller
 {
+    private const MINIMUM_REPORT_VOLUME_KG = 50000;
+
+    private const MINIMUM_REPORT_VOLUME_MESSAGE = 'Piles with less than 1,000 bags (50,000 kg) are exempt from commercial test milling and do not have a Test Milling Report.';
+
     public function index(Request $request): View
     {
         $filters = $this->filters($request);
@@ -31,6 +37,10 @@ class TestMillingReportController extends Controller
                 $recordRelation => fn ($query) => $query->orderBy('conduct_number')->orderBy('trial_number'),
             ])
             ->whereHas($recordRelation)
+            ->where(function ($query): void {
+                $query->whereNull('volume_kg')
+                    ->orWhere('volume_kg', '>=', self::MINIMUM_REPORT_VOLUME_KG);
+            })
             ->when($branchRestricted, function ($query) use ($user): void {
                 $query->whereHas('warehouse', fn ($warehouseQuery) => $warehouseQuery->where('branch_id', $user->branch_id));
             })
@@ -65,10 +75,15 @@ class TestMillingReportController extends Controller
         ]);
     }
 
-    public function show(Request $request, string $formType, Pile $pile): View
+    public function show(Request $request, string $formType, Pile $pile): View|RedirectResponse
     {
         $formType = $this->validatedFormType($formType);
         $this->authorizePile($request, $pile);
+        if ($this->isBelowMinimumReportVolume($pile)) {
+            return redirect()->route('test-milling-reports.index', ['form_type' => $formType])
+                ->with('status', self::MINIMUM_REPORT_VOLUME_MESSAGE);
+        }
+
         $allRecords = $this->recordsFor($formType, $pile);
         abort_if($allRecords->isEmpty(), 404);
         $conductNumbers = $allRecords->pluck('conduct_number')->filter()->unique()->sort()->values();
@@ -81,7 +96,13 @@ class TestMillingReportController extends Controller
             $conductNumber = $latestConduct;
         }
         $records = $this->recordsFor($formType, $pile, $conductNumber);
-        abort_unless($records->count() === 3, 422, 'Each test milling conduct must contain exactly three trials before its report can be completed.');
+        if ($records->count() !== 3) {
+            return view('reports.test-milling.unavailable', [
+                'formType' => $formType,
+                'pile' => $pile,
+                'message' => 'A Test Milling Report requires exactly three trials in the selected conduct. This conduct currently has '.$records->count().'. Add or correct the missing trials in the AMR/PMR report first.',
+            ]);
+        }
         $conductOptions = $conductNumbers->mapWithKeys(function ($number) use ($formType, $pile): array {
             $conductRecords = $this->recordsFor($formType, $pile, (int) $number);
             $date = $conductRecords->pluck('test_milling_date')->filter()->max();
@@ -100,7 +121,15 @@ class TestMillingReportController extends Controller
         if (! $report->exists) {
             $report->report_date = $records->pluck('test_milling_date')->filter()->max();
             $report->rice_mill = $records->pluck('rice_millers')->filter()->first();
-            $report->location = $pile->warehouse?->name;
+        }
+
+        $millerName = trim((string) $report->rice_mill);
+        $millerAddress = $millerName === ''
+            ? null
+            : Miller::query()->whereRaw('LOWER(name) = ?', [mb_strtolower($millerName)])->value('address');
+
+        if (! $report->exists || ($millerAddress && $report->location === $pile->warehouse?->name)) {
+            $report->location = $millerAddress;
         }
 
         return view('reports.test-milling.form', compact('formType', 'pile', 'records', 'report', 'conductNumbers', 'conductNumber', 'conductOptions'));
@@ -110,13 +139,20 @@ class TestMillingReportController extends Controller
     {
         $formType = $this->validatedFormType($formType);
         $this->authorizePile($request, $pile);
+        if ($this->isBelowMinimumReportVolume($pile)) {
+            return redirect()->route('test-milling-reports.index', ['form_type' => $formType])
+                ->with('status', self::MINIMUM_REPORT_VOLUME_MESSAGE);
+        }
+
         $conductNumber = $request->integer('conduct_number');
         abort_if($conductNumber < 1, 404);
         $allConductNumbers = $this->conductNumbersFor($formType, $pile);
         abort_unless($allConductNumbers->contains($conductNumber), 404);
         $records = $this->recordsFor($formType, $pile, $conductNumber);
         abort_if($records->isEmpty(), 404);
-        abort_unless($records->count() === 3, 422, 'Each test milling conduct must contain exactly three trials before its report can be generated.');
+        if ($records->count() !== 3) {
+            return back()->with('status', 'A Test Milling Report requires exactly three trials in the selected conduct. Add or correct the missing trials in the AMR/PMR report first.');
+        }
 
         if ($records->contains(fn ($record) => blank($record->variety ?? $record->pile?->variety)
             || $record->palay_input_kg === null
@@ -177,8 +213,19 @@ class TestMillingReportController extends Controller
     {
         $this->authorizePile($request, $report->pile);
         $formType = $this->validatedFormType($report->form_type);
+        if ($this->isBelowMinimumReportVolume($report->pile)) {
+            return redirect()->route('test-milling-reports.index', ['form_type' => $formType])
+                ->with('status', self::MINIMUM_REPORT_VOLUME_MESSAGE);
+        }
+
         $records = $this->recordsFor($formType, $report->pile, (int) $report->conduct_number);
-        abort_unless($records->count() === 3, 422, 'Each test milling conduct must contain exactly three trials before its report can be generated.');
+        if ($records->count() !== 3) {
+            return redirect()->route('test-milling-reports.show', [
+                'formType' => $formType,
+                'pile' => $report->pile,
+                'conduct_number' => $report->conduct_number,
+            ])->with('status', 'A Test Milling Report requires exactly three trials in the selected conduct. Add or correct the missing trials in the AMR/PMR report first.');
+        }
         $trialDetails = $report->trials->keyBy('record_id');
         abort_if(
             blank($report->report_date) || blank($report->region) || blank($report->rice_mill) || blank($report->location)
@@ -254,6 +301,12 @@ class TestMillingReportController extends Controller
         abort_unless(in_array($formType, ['amr', 'pmr'], true), 404);
 
         return $formType;
+    }
+
+    private function isBelowMinimumReportVolume(Pile $pile): bool
+    {
+        return $pile->volume_kg !== null
+            && (float) $pile->volume_kg < self::MINIMUM_REPORT_VOLUME_KG;
     }
 
     private function conductNumbersFor(string $formType, Pile $pile)

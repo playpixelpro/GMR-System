@@ -20,6 +20,7 @@ class MillerController extends Controller
             Miller::orderBy('name')->get([
                 'id',
                 'name',
+                'address',
                 'category',
                 'capacity_12h_bags',
             ]),
@@ -72,6 +73,7 @@ class MillerController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:191'],
+            'address' => ['nullable', 'string', 'max:191'],
             'category' => ['required', 'string', 'in:nfa_owned,private'],
             'capacity_12h_bags' => ['required', 'numeric', 'min:0', 'max:999999999'],
         ]);
@@ -92,6 +94,7 @@ class MillerController extends Controller
 
         $miller = Miller::create([
             'name' => $validated['name'],
+            'address' => $validated['address'] ?? null,
             'category' => $validated['category'],
             'capacity_12h_bags' => $validated['capacity_12h_bags'],
         ]);
@@ -118,6 +121,7 @@ class MillerController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:191'],
+            'address' => ['nullable', 'string', 'max:191'],
             'category' => ['required', 'string', 'in:nfa_owned,private'],
             'capacity_12h_bags' => ['required', 'numeric', 'min:0', 'max:999999999'],
         ]);

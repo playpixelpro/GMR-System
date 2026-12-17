@@ -4,9 +4,15 @@
 
 @section('content')
 <div class="space-y-6">
-    <div>
-        <h1 class="text-2xl font-semibold">Miller Management</h1>
-        <p class="mt-1 text-sm text-base-content/70">Maintain the master list of rice mills used by the AMR data entry and rice milling assignment forms. Each profile records the miller category and its milling capacity for a 12-hour operation.</p>
+    <div class="flex flex-wrap items-start justify-between gap-4">
+        <div>
+            <h1 class="text-2xl font-semibold">Miller Management</h1>
+            <p class="mt-1 text-sm text-base-content/70">Maintain the master list of rice mills used by the AMR data entry and rice milling assignment forms. Each profile records the miller category and its milling capacity for a 12-hour operation.</p>
+        </div>
+        <button type="button" class="btn btn-primary inline-flex items-center gap-2" data-open-miller-modal>
+            <span class="icon-[tabler--plus] size-4"></span>
+            <span>Add Miller</span>
+        </button>
     </div>
 
     @if (session('status'))
@@ -25,36 +31,6 @@
             @endif
         </x-alert-box>
     @endif
-
-    <form method="POST" action="{{ route('millers.store') }}" class="grid gap-3 rounded-lg border border-base-content/10 bg-base-100 p-4 md:grid-cols-4 items-end">
-        @csrf
-        <div class="space-y-1">
-            <label class="text-xs font-semibold text-base-content/70">Miller / Rice Mill Name</label>
-            <input class="input w-full" name="name" value="{{ old('name') }}" placeholder="e.g. North Cotabato Rice Mill" maxlength="191" required>
-            @error('name') <span class="text-xs text-error">{{ $message }}</span> @enderror
-        </div>
-        <div class="space-y-1">
-            <label class="text-xs font-semibold text-base-content/70">Category</label>
-            <select class="select w-full" name="category" required>
-                <option value="">Select category</option>
-                @foreach (\App\Models\Miller::CATEGORY_LABELS as $value => $label)
-                    <option value="{{ $value }}" @selected(old('category') === $value)>{{ $label }}</option>
-                @endforeach
-            </select>
-            @error('category') <span class="text-xs text-error">{{ $message }}</span> @enderror
-        </div>
-        <div class="space-y-1">
-            <label class="text-xs font-semibold text-base-content/70">Capacity (bags per 12-hour operation)</label>
-            <input class="input w-full" type="number" name="capacity_12h_bags" value="{{ old('capacity_12h_bags') }}" min="0" step="any" inputmode="decimal" placeholder="e.g. 1200" required>
-            @error('capacity_12h_bags') <span class="text-xs text-error">{{ $message }}</span> @enderror
-        </div>
-        <div>
-            <button class="btn btn-primary w-full inline-flex items-center justify-center gap-1.5" type="submit">
-                <span class="icon-[tabler--plus] size-4"></span>
-                <span>Add Miller</span>
-            </button>
-        </div>
-    </form>
 
     <form method="GET" action="{{ route('settings.millers') }}" class="flex flex-wrap items-end gap-3 rounded-lg border border-base-content/10 bg-base-100 p-4">
         <div class="space-y-1 grow min-w-56">
@@ -98,6 +74,7 @@
                 <thead>
                     <tr>
                         <th>Miller / Rice Mill</th>
+                        <th>Address</th>
                         <th>Category</th>
                         <th>Capacity (bags / 12h)</th>
                         <th>Milling Assignments</th>
@@ -109,6 +86,7 @@
                     @foreach ($millers as $miller)
                         <tr>
                             <td class="font-medium">{{ $miller->name }}</td>
+                            <td>{{ $miller->address ?: '—' }}</td>
                             <td>
                                 @if ($miller->category === 'nfa_owned')
                                     <span class="badge badge-soft badge-primary text-xs">NFA Owned</span>
@@ -157,4 +135,86 @@
         @endif
     </div>
 </div>
+
+<div id="add-miller-modal" class="fixed inset-0 z-[60] hidden items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="add-miller-title">
+    <div class="my-auto w-full max-w-3xl rounded-xl border border-base-content/10 bg-base-100 p-5 text-base-content shadow-2xl sm:p-6">
+        <div class="mb-5 flex items-start justify-between gap-4">
+            <div>
+                <h2 id="add-miller-title" class="text-lg font-semibold">Add Rice Mill</h2>
+                <p class="mt-1 text-sm text-base-content/70">Enter the mill name, address, category, and milling capacity.</p>
+            </div>
+            <button type="button" class="btn btn-circle btn-ghost btn-sm" data-close-miller-modal aria-label="Close dialog">✕</button>
+        </div>
+
+        <form method="POST" action="{{ route('millers.store') }}" class="grid items-end gap-3 md:grid-cols-2">
+            @csrf
+            <div class="space-y-1">
+                <label class="text-xs font-semibold text-base-content/70">Miller / Rice Mill Name</label>
+                <input class="input w-full" name="name" value="{{ old('name') }}" placeholder="e.g. North Cotabato Rice Mill" maxlength="191" required data-miller-name-input>
+                @error('name') <span class="text-xs text-error">{{ $message }}</span> @enderror
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs font-semibold text-base-content/70">Address of Rice Mill</label>
+                <input class="input w-full" name="address" value="{{ old('address') }}" placeholder="Street, barangay, city / municipality" maxlength="191">
+                @error('address') <span class="text-xs text-error">{{ $message }}</span> @enderror
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs font-semibold text-base-content/70">Category</label>
+                <select class="select w-full" name="category" required>
+                    <option value="">Select category</option>
+                    @foreach (\App\Models\Miller::CATEGORY_LABELS as $value => $label)
+                        <option value="{{ $value }}" @selected(old('category') === $value)>{{ $label }}</option>
+                    @endforeach
+                </select>
+                @error('category') <span class="text-xs text-error">{{ $message }}</span> @enderror
+            </div>
+            <div class="space-y-1">
+                <label class="text-xs font-semibold text-base-content/70">Capacity (bags per 12-hour operation)</label>
+                <input class="input w-full" type="number" name="capacity_12h_bags" value="{{ old('capacity_12h_bags') }}" min="0" step="any" inputmode="decimal" placeholder="e.g. 1200" required>
+                @error('capacity_12h_bags') <span class="text-xs text-error">{{ $message }}</span> @enderror
+            </div>
+            <div class="flex justify-end gap-2 pt-2 md:col-span-2">
+                <button type="button" class="btn btn-ghost" data-close-miller-modal>Cancel</button>
+                <button class="btn btn-primary inline-flex items-center gap-1.5" type="submit">
+                    <span class="icon-[tabler--plus] size-4"></span>
+                    <span>Add Miller</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const modal = document.getElementById('add-miller-modal');
+        const openButton = document.querySelector('[data-open-miller-modal]');
+        const nameInput = modal?.querySelector('[data-miller-name-input]');
+        const shouldReopen = @json($errors->any());
+
+        function openModal() {
+            modal?.classList.remove('hidden');
+            modal?.classList.add('flex');
+            nameInput?.focus();
+        }
+
+        function closeModal() {
+            modal?.classList.add('hidden');
+            modal?.classList.remove('flex');
+            openButton?.focus();
+        }
+
+        openButton?.addEventListener('click', openModal);
+        modal?.querySelectorAll('[data-close-miller-modal]').forEach(button => {
+            button.addEventListener('click', closeModal);
+        });
+        modal?.addEventListener('click', event => {
+            if (event.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !modal?.classList.contains('hidden')) closeModal();
+        });
+
+        if (shouldReopen) openModal();
+    });
+</script>
 @endsection

@@ -55,6 +55,7 @@ class AmrRecordController extends Controller
             'testMillingPiles' => $groups
                 ->map(fn ($group) => is_array($group) ? ($group['pile'] ?? null) : null)
                 ->filter()
+                ->filter(fn ($pile) => $pile->volume_kg === null || (float) $pile->volume_kg >= 50000)
                 ->unique('id')
                 ->values(),
             'visibleColumns' => ReportColumnSetting::forReport('amr'),
@@ -95,6 +96,47 @@ class AmrRecordController extends Controller
         ];
 
         return $this->exportService->exportPdf($groups, $filterNames);
+    }
+
+    public function exportPileBreakdownPdf(Request $request, Pile $pile): Response
+    {
+        $group = $this->findBreakdownGroup($request, $pile);
+
+        return $this->exportService->exportBreakdownPdf($group);
+    }
+
+    public function exportStandaloneBreakdownPdf(Request $request, AmrRecord $record): Response
+    {
+        $group = $this->findBreakdownGroup($request, record: $record);
+
+        return $this->exportService->exportBreakdownPdf($group);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function findBreakdownGroup(Request $request, ?Pile $pile = null, ?AmrRecord $record = null): array
+    {
+        $user = $request->user();
+        $groups = $this->getRecordGroups([
+            'branch_id' => $user->isBranchRestricted() ? (int) $user->branch_id : null,
+            'warehouse_id' => null,
+            'gmr_filter' => 'all',
+        ]);
+
+        $group = $groups->first(function (array $group) use ($pile, $record): bool {
+            if ($pile !== null) {
+                return $group['pile']?->is($pile) ?? false;
+            }
+
+            return $group['pile'] === null && $group['records']->contains(
+                fn (AmrRecord $groupRecord): bool => $groupRecord->is($record),
+            );
+        });
+
+        abort_if($group === null, 404);
+
+        return $group;
     }
 
     private function logExport(Request $request, string $format): void
