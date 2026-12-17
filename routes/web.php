@@ -290,6 +290,14 @@ Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function 
         PmrRecordController::class,
         'exportPdf',
     ])->name('pmr.export.pdf')->middleware('can:export-trial-reports');
+    Route::get('/pmr/piles/{pile}/breakdown.pdf', [
+        PmrRecordController::class,
+        'exportPileBreakdownPdf',
+    ])->name('pmr.breakdown.pile.pdf');
+    Route::get('/pmr/records/{record}/breakdown.pdf', [
+        PmrRecordController::class,
+        'exportStandaloneBreakdownPdf',
+    ])->name('pmr.breakdown.record.pdf');
 
     Route::middleware('can:access-data-entry')->group(function (): void {
         Route::get('/reports/test-milling', [TestMillingReportController::class, 'index'])->name('test-milling-reports.index');
