@@ -270,6 +270,14 @@ Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function 
         AmrRecordController::class,
         'exportPdf',
     ])->name('amr.export.pdf')->middleware('can:export-trial-reports');
+    Route::get('/amr/piles/{pile}/breakdown.pdf', [
+        AmrRecordController::class,
+        'exportPileBreakdownPdf',
+    ])->name('amr.breakdown.pile.pdf');
+    Route::get('/amr/records/{record}/breakdown.pdf', [
+        AmrRecordController::class,
+        'exportStandaloneBreakdownPdf',
+    ])->name('amr.breakdown.record.pdf');
 
     Route::get('/pmr/report', [PmrRecordController::class, 'index'])->name(
         'pmr.index',

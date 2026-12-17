@@ -55,6 +55,7 @@ class PmrRecordController extends Controller
             'testMillingPiles' => $groups
                 ->map(fn ($group) => is_array($group) ? ($group['pile'] ?? null) : null)
                 ->filter()
+                ->filter(fn ($pile) => $pile->volume_kg === null || (float) $pile->volume_kg >= 50000)
                 ->unique('id')
                 ->values(),
             'visibleColumns' => ReportColumnSetting::forReport('pmr'),

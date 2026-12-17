@@ -24,6 +24,7 @@ class Miller extends Model
 
     protected $fillable = [
         'name',
+        'address',
         'category',
         'capacity_12h_bags',
     ];

@@ -8,6 +8,12 @@
     <p class="text-sm text-base-content/60">Select an AMR or PMR pile to complete and generate its Annex 7 report.</p>
 </div>
 
+@if (session('status'))
+    <div class="alert alert-info mb-4 text-sm" role="status">{{ session('status') }}</div>
+@endif
+
+<div class="alert alert-info mb-4 text-sm">Piles with less than 1,000 bags (50,000 kg) are exempt from commercial test milling and do not have a Test Milling Report.</div>
+
 <form method="GET" action="{{ route('test-milling-reports.index') }}" class="card mb-4 border border-base-content/10 bg-base-100 p-4 shadow-sm">
     <div class="grid grid-cols-1 items-end gap-4 md:grid-cols-4">
         <label class="form-control">
@@ -75,7 +81,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="9" class="py-10 text-center text-base-content/60">No {{ strtoupper($filters['form_type']) }} test milling records match these filters.</td></tr>
+                    <tr><td colspan="9" class="py-10 text-center text-base-content/60">No eligible {{ strtoupper($filters['form_type']) }} test milling records match these filters. Piles below 1,000 bags are exempt.</td></tr>
                 @endforelse
             </tbody>
         </table>
