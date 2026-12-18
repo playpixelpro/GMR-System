@@ -148,6 +148,44 @@ class DataCleanupService
     }
 
     /**
+     * Delete selected trials, then recalculate and renumber the pile once.
+     *
+     * @param  Collection<int, AmrRecord|PmrRecord>  $trials
+     */
+    public function deleteSelectedTrials(Pile $pile, string $formType, Collection $trials): void
+    {
+        DB::transaction(function () use ($pile, $formType, $trials): void {
+            $isAmr = $formType === 'amr';
+            $model = $isAmr ? AmrRecord::class : PmrRecord::class;
+            $calculations = $isAmr ? AmrCalculation::class : PmrCalculation::class;
+            $statusColumn = $isAmr ? 'amr_status' : 'pmr_status';
+            $trialLabel = strtoupper($formType);
+
+            $this->activity->log(
+                'settings',
+                $trialLabel.'_TRIALS_BULK_DELETED',
+                "{$trials->count()} {$trialLabel} laboratory test milling trial(s) deleted for pile {$this->pileLabel($pile)}",
+                $pile,
+                $this->bulkSnapshot($formType, $pile, $trials),
+            );
+
+            $trials->each->delete();
+            $this->renumberTrials($pile, $model);
+
+            if ($model::where('pile_id', $pile->id)->exists()) {
+                if ($isAmr) {
+                    $this->amrCalculations->calculateAndStoreForPile($pile);
+                } else {
+                    $this->pmrCalculations->calculateAndStoreForPile($pile);
+                }
+            } else {
+                $calculations::where('pile_id', $pile->id)->delete();
+                $pile->update([$statusColumn => null]);
+            }
+        });
+    }
+
+    /**
      * Delete a pile after its test data has been emptied by the caller's
      * guard. Millings, milling progress, and GMR-approval pile snapshots
      * are removed by their database-level cascades.

@@ -114,7 +114,7 @@
                                         </button>
                                     @else
                                         <form method="POST" action="{{ route('settings.data-cleanup.warehouses.destroy', $warehouse) }}"
-                                              onsubmit="return confirm('Delete warehouse \x27{{ addslashes($warehouse->name) }}\x27 permanently? This cannot be undone.')">
+                                              data-confirm-form data-confirm-message="Delete warehouse '{{ $warehouse->name }}' permanently? This cannot be undone.">
                                             @csrf
                                             @method('DELETE')
                                             <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1" type="submit" title="Delete this warehouse">
@@ -214,7 +214,7 @@
                                         </button>
                                     @else
                                         <form method="POST" action="{{ route('settings.data-cleanup.piles.destroy', $pile) }}"
-                                              onsubmit="return confirm('Delete pile {{ addslashes((string) ($pile->pile_number ?? $pile->number)) }} and all of its data permanently? This cannot be undone.')">
+                                              data-confirm-form data-confirm-message="Delete pile {{ $pile->pile_number ?? $pile->number }} and all of its data permanently? This cannot be undone.">
                                             @csrf
                                             @method('DELETE')
                                             <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1" type="submit" title="Delete this pile">
@@ -272,6 +272,21 @@
                                             <span class="badge badge-soft badge-warning text-xs ml-1">{{ $trials->count() }}</span>
                                         </h3>
                                         <div class="flex items-center gap-2">
+                                            @if (! $frozen && $trials->isNotEmpty())
+                                                <form id="bulk-delete-{{ $formType }}-{{ $pile->id }}" method="POST"
+                                                      action="{{ route('settings.data-cleanup.trials.bulk-destroy', [$pile, $formType]) }}"
+                                                      data-confirm-form
+                                                      data-confirm-message="Delete the selected {{ strtoupper($formType) }} trials for pile {{ $pile->pile_number ?? $pile->number }}? Remaining trials will be renumbered. This cannot be undone.">
+                                                    @csrf
+                                                    @method('DELETE')
+                                                </form>
+                                                <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1"
+                                                        type="submit" form="bulk-delete-{{ $formType }}-{{ $pile->id }}"
+                                                        data-bulk-delete-button disabled>
+                                                    <span class="icon-[tabler--trash] size-3.5"></span>
+                                                    <span>Delete selected</span>
+                                                </button>
+                                            @endif
                                             @if ($frozen)
                                                 <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1" type="submit" disabled title="{{ $frozenReason }}">
                                                     <span class="icon-[tabler--trash] size-3.5"></span>
@@ -284,7 +299,7 @@
                                                 </button>
                                             @else
                                                 <form method="POST" action="{{ route('settings.data-cleanup.'.strtolower($formType).'.destroy', $pile) }}"
-                                                      onsubmit="return confirm('Delete all {{ strtoupper($formType) }} laboratory trials for pile {{ addslashes((string) ($pile->pile_number ?? $pile->number)) }}? The pile will return to a &quot;{{ strtoupper($formType) }} not entered&quot; state. This cannot be undone.')">
+                                                      data-confirm-form data-confirm-message="Delete all {{ strtoupper($formType) }} laboratory trials for pile {{ $pile->pile_number ?? $pile->number }}? The pile will return to a '{{ strtoupper($formType) }} not entered' state. This cannot be undone.">
                                                     @csrf
                                                     @method('DELETE')
                                                     <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1" type="submit">
@@ -303,6 +318,13 @@
                                             <table class="table table-sm">
                                                 <thead>
                                                     <tr>
+                                                        <th>
+                                                            @if (! $frozen && $trials->isNotEmpty())
+                                                                <input class="checkbox checkbox-sm" type="checkbox"
+                                                                       form="bulk-delete-{{ $formType }}-{{ $pile->id }}"
+                                                                       data-select-all aria-label="Select all {{ strtoupper($formType) }} trials">
+                                                            @endif
+                                                        </th>
                                                         <th>Trial</th>
                                                         <th>Date</th>
                                                         <th>Palay Input (kg)</th>
@@ -314,6 +336,14 @@
                                                 <tbody>
                                                     @foreach ($trials as $trial)
                                                         <tr>
+                                                            <td>
+                                                                @if (! $frozen)
+                                                                    <input class="checkbox checkbox-sm" type="checkbox" name="trial_ids[]"
+                                                                           value="{{ $trial->id }}"
+                                                                           form="bulk-delete-{{ $formType }}-{{ $pile->id }}"
+                                                                           data-trial-checkbox aria-label="Select {{ strtoupper($formType) }} trial {{ $trial->trial_number }}">
+                                                                @endif
+                                                            </td>
                                                             <td class="font-mono text-sm">#{{ $trial->trial_number }}</td>
                                                             <td class="text-sm">{{ $trial->test_milling_date?->format('M d, Y') ?? '—' }}</td>
                                                             <td class="font-mono text-sm">{{ $trial->palay_input_kg !== null ? number_format((float) $trial->palay_input_kg, 2) : '—' }}</td>
@@ -327,7 +357,7 @@
                                                                     </button>
                                                                 @else
                                                                     <form method="POST" action="{{ route('settings.data-cleanup.trials.destroy', [$formType, $trial->id]) }}"
-                                                                          onsubmit="return confirm('Delete {{ strtoupper($formType) }} trial #{{ $trial->trial_number }} for pile {{ addslashes((string) ($pile->pile_number ?? $pile->number)) }}? Remaining trials are renumbered. This cannot be undone.')">
+                                                                          data-confirm-form data-confirm-message="Delete {{ strtoupper($formType) }} trial #{{ $trial->trial_number }} for pile {{ $pile->pile_number ?? $pile->number }}? Remaining trials will be renumbered. This cannot be undone.">
                                                                         @csrf
                                                                         @method('DELETE')
                                                                         <button class="btn btn-xs btn-outline btn-error inline-flex items-center gap-1" type="submit" title="Delete this laboratory trial">
@@ -353,4 +383,98 @@
         @endif
     @endif
 </div>
+
+<div id="cleanup-confirm-modal" class="fixed inset-0 z-[70] hidden items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+     role="dialog" aria-modal="true" aria-labelledby="cleanup-confirm-title" aria-describedby="cleanup-confirm-message">
+    <div class="w-full max-w-md space-y-5 rounded-xl border border-base-content/10 bg-base-100 p-6 text-base-content shadow-2xl">
+        <div class="flex items-start gap-3">
+            <div class="grid size-10 shrink-0 place-items-center rounded-full bg-error/15 text-error">
+                <span class="icon-[tabler--alert-triangle] size-5"></span>
+            </div>
+            <div>
+                <h2 id="cleanup-confirm-title" class="text-lg font-semibold">Confirm deletion</h2>
+                <p id="cleanup-confirm-message" class="mt-1 text-sm text-base-content/70"></p>
+            </div>
+        </div>
+        <div class="flex justify-end gap-2">
+            <button type="button" id="cleanup-confirm-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="button" id="cleanup-confirm-submit" class="btn btn-error btn-sm">Delete</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', () => {
+        const modal = document.getElementById('cleanup-confirm-modal');
+        const message = document.getElementById('cleanup-confirm-message');
+        const cancel = document.getElementById('cleanup-confirm-cancel');
+        const confirm = document.getElementById('cleanup-confirm-submit');
+        let pendingForm = null;
+        let previousFocus = null;
+
+        function closeModal() {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            pendingForm = null;
+            previousFocus?.focus();
+        }
+
+        document.querySelectorAll('[data-confirm-form]').forEach(form => {
+            form.addEventListener('submit', event => {
+                if (form.dataset.confirmed === 'true') {
+                    delete form.dataset.confirmed;
+                    return;
+                }
+
+                event.preventDefault();
+                pendingForm = form;
+                previousFocus = document.activeElement;
+                message.textContent = form.dataset.confirmMessage || 'This action cannot be undone. Continue?';
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                cancel.focus();
+            });
+        });
+
+        cancel.addEventListener('click', closeModal);
+        confirm.addEventListener('click', () => {
+            if (!pendingForm) return;
+
+            const form = pendingForm;
+            form.dataset.confirmed = 'true';
+            closeModal();
+            form.requestSubmit();
+        });
+        modal.addEventListener('click', event => {
+            if (event.target === modal) closeModal();
+        });
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !modal.classList.contains('hidden')) {
+                event.preventDefault();
+                closeModal();
+            }
+        });
+
+        document.querySelectorAll('[data-select-all]').forEach(selectAll => {
+            const table = selectAll.closest('table');
+            const checkboxes = table.querySelectorAll('[data-trial-checkbox]');
+            const group = selectAll.closest('.space-y-2');
+            const deleteButton = group.querySelector('[data-bulk-delete-button]');
+
+            function updateSelection() {
+                const selectedCount = [...checkboxes].filter(checkbox => checkbox.checked).length;
+                deleteButton.disabled = selectedCount === 0;
+                selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+                selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+            }
+
+            selectAll.addEventListener('change', () => {
+                checkboxes.forEach(checkbox => { checkbox.checked = selectAll.checked; });
+                updateSelection();
+            });
+            checkboxes.forEach(checkbox => checkbox.addEventListener('change', updateSelection));
+            updateSelection();
+        });
+    });
+</script>
 @endsection

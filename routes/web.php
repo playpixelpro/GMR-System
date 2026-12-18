@@ -177,6 +177,10 @@ Route::middleware('auth')->group(function (): void {
             DataCleanupController::class,
             'destroyTrial',
         ])->name('settings.data-cleanup.trials.destroy');
+        Route::delete('/settings/data-cleanup/piles/{pile}/trials/{formType}', [
+            DataCleanupController::class,
+            'destroySelectedTrials',
+        ])->name('settings.data-cleanup.trials.bulk-destroy');
     });
 });
 
