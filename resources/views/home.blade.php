@@ -83,7 +83,7 @@
                     @for ($trialNumber = 1; $trialNumber <= 3; $trialNumber++)
                         <tr class="text-center hover:bg-base-200/30">
                             @if ($trialNumber === 1)
-                                <td rowspan="3" class="w-44 max-w-44 align-middle border border-base-content/30 text-start font-medium">{{ $row['warehouse'] }}</td>
+                                <td rowspan="3" class="w-44 max-w-44 align-middle border border-base-content/30 whitespace-normal break-words text-start font-medium">{{ $row['warehouse'] }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30">{{ $row['variety'] ?? '—' }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30 font-mono">{{ $row['purity'] !== null ? number_format((float) $row['purity'], 2).'%' : '—' }}</td>
