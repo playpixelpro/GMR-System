@@ -192,6 +192,47 @@ class DataCleanupController extends Controller
     }
 
     /**
+     * Delete selected AMR or PMR trials from one pile.
+     */
+    public function destroySelectedTrials(Request $request, Pile $pile, string $formType): RedirectResponse
+    {
+        $this->authorizeAdmin($request);
+
+        if (! in_array($formType, ['amr', 'pmr'], true)) {
+            abort(404);
+        }
+
+        if ($frozen = $this->frozenReason($pile)) {
+            return back()->withErrors(['data_cleanup' => $frozen]);
+        }
+
+        $validated = $request->validate([
+            'trial_ids' => ['required', 'array', 'min:1'],
+            'trial_ids.*' => ['required', 'integer', 'distinct'],
+        ]);
+
+        $model = $formType === 'amr' ? AmrRecord::class : PmrRecord::class;
+        $trials = $model::query()
+            ->where('pile_id', $pile->id)
+            ->whereIn('id', $validated['trial_ids'])
+            ->orderBy('trial_number')
+            ->get();
+
+        if ($trials->count() !== count($validated['trial_ids'])) {
+            return back()->withErrors([
+                'data_cleanup' => 'One or more selected trials no longer belong to this pile. Refresh the page and try again.',
+            ]);
+        }
+
+        $this->cleanup->deleteSelectedTrials($pile, $formType, $trials);
+
+        return back()->with(
+            'status',
+            count($validated['trial_ids']).' '.strtoupper($formType).' trial(s) deleted for pile '.($pile->pile_number ?? $pile->number).'.',
+        );
+    }
+
+    /**
      * Shared guards for a bulk AMR/PMR deletion of one pile.
      */
     private function destroyTrialSet(Request $request, Pile $pile, string $formType): RedirectResponse
