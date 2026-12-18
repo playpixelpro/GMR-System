@@ -8,7 +8,7 @@
     },
     "devDependencies": {
         "@iconify/json": "^2.2.533",
-        "@iconify/tailwind4": "^1.2.3",
+        "@iconify/tailwind4": "^1.0.6",
         "@tailwindcss/vite": "^4.0.0",
         "concurrently": "^10.0.3",
         "fontaine": "^0.8.2",
