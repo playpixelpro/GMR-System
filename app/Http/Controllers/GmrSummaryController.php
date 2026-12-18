@@ -7,8 +7,11 @@ use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\Pile;
 use App\Models\Warehouse;
+use App\Services\AmrCalculationService;
 use App\Services\EmrGmrGateService;
 use App\Services\GmrSummaryExportService;
+use App\Services\PmrCalculationService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\View\View;
@@ -19,7 +22,39 @@ class GmrSummaryController extends Controller
     public function __construct(
         protected EmrGmrGateService $gateService,
         protected GmrSummaryExportService $exportService,
+        protected AmrCalculationService $amrCalculationService,
+        protected PmrCalculationService $pmrCalculationService,
     ) {}
+
+    /**
+     * Display the main dashboard with the filtered pile-level recovery data.
+     */
+    public function dashboard(Request $request): View|RedirectResponse
+    {
+        $user = $request->user();
+
+        if ($user?->hasRole('VIEWER')) {
+            return redirect()->route('amr.index');
+        }
+
+        $isBranchRestricted = (bool) $user?->isBranchRestricted();
+        $filters = $this->filters($request);
+        $warehouses = Warehouse::query()
+            ->when($filters['branch_id'], fn ($query, $branchId) => $query->where('branch_id', $branchId))
+            ->orderBy('name')
+            ->get(['id', 'branch_id', 'name']);
+
+        return view('home', [
+            'branches' => Branch::query()
+                ->when($isBranchRestricted, fn ($query) => $query->whereKey($user->branch_id))
+                ->orderBy('name')
+                ->get(['id', 'name']),
+            'warehouses' => $warehouses,
+            'filters' => $filters,
+            'rows' => $this->rows($filters, true),
+            'isBranchRestricted' => $isBranchRestricted,
+        ]);
+    }
 
     /**
      * Display the GMR summary dashboard.
@@ -88,7 +123,7 @@ class GmrSummaryController extends Controller
      * @param  array{branch_id: ?int, warehouse_id: ?int, gmr_filter: string}  $filters
      * @return Collection<int, array<string, mixed>>
      */
-    private function rows(array $filters): Collection
+    private function rows(array $filters, bool $includeDashboardDetails = false): Collection
     {
         return Pile::query()
             ->with([
@@ -139,7 +174,7 @@ class GmrSummaryController extends Controller
             ->orderBy('pile_number')
             ->orderBy('number')
             ->get()
-            ->map(fn (Pile $pile): array => $this->mapPile($pile))
+            ->map(fn (Pile $pile): array => $this->mapPile($pile, $includeDashboardDetails))
             ->values();
     }
 
@@ -174,9 +209,11 @@ class GmrSummaryController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function mapPile(Pile $pile): array
+    private function mapPile(Pile $pile, bool $includeDashboardDetails = false): array
     {
         $gate = $this->gateService->evaluateGate($pile);
+        $amrTrialRates = $this->trialRates($pile->amrRecords, 'milling_recovery_percentage');
+        $pmrTrialRates = $this->trialRates($pile->pmrRecords, 'recovery_rate_percentage');
 
         if (! $gate['can_compute']) {
             return [
@@ -187,6 +224,7 @@ class GmrSummaryController extends Controller
                 'warehouse' => $pile->warehouse?->name ?? '—',
                 'pile' => $pile->pile_number ?? ($pile->number ?? '—'),
                 'variety' => $pile->variety ?? '—',
+                'purity' => $pile->purity,
                 'age' => $pile->aged_months,
                 'volume' => $pile->volume_kg,
                 'volume_bags' => $pile->volume_kg !== null
@@ -199,6 +237,8 @@ class GmrSummaryController extends Controller
                 'quality' => ! empty($pile->quality) ? strtoupper($pile->quality) : 'GQA',
                 'amr' => null,
                 'pmr' => null,
+                'amr_trial_rates' => $amrTrialRates,
+                'pmr_trial_rates' => $pmrTrialRates,
                 'emr' => 'N/A',
                 'gmr' => null,
                 'gmr_status' => $pile->gmr_status,
@@ -207,6 +247,12 @@ class GmrSummaryController extends Controller
                 'can_compute' => false,
                 'gate_message' => $gate['gate_message'],
                 'review_reasons' => [$gate['gate_message']],
+                'amr_modal' => $includeDashboardDetails
+                    ? $this->amrModalData($pile, null)
+                    : null,
+                'pmr_modal' => $includeDashboardDetails
+                    ? $this->pmrModalData($pile)
+                    : null,
             ];
         }
 
@@ -248,6 +294,7 @@ class GmrSummaryController extends Controller
             'warehouse' => $pile->warehouse?->name ?? '—',
             'pile' => $pile->pile_number ?? ($pile->number ?? '—'),
             'variety' => $pile->variety ?? '—',
+            'purity' => $pile->purity,
             'age' => $pile->aged_months,
             'volume' => $pile->volume_kg,
             'volume_bags' => $pile->volume_kg !== null
@@ -260,6 +307,8 @@ class GmrSummaryController extends Controller
             'quality' => ! empty($pile->quality) ? strtoupper($pile->quality) : 'GQA',
             'amr' => $amr,
             'pmr' => $pmr,
+            'amr_trial_rates' => $amrTrialRates,
+            'pmr_trial_rates' => $pmrTrialRates,
             'emr' => $emr,
             'gmr' => $gmr,
             'gmr_status' => $pile->gmr_status,
@@ -268,7 +317,118 @@ class GmrSummaryController extends Controller
             'can_compute' => true,
             'gate_message' => $gate['gate_message'],
             'review_reasons' => $reviewReasons,
+            'amr_modal' => $includeDashboardDetails
+                ? $this->amrModalData($pile, $pmr)
+                : null,
+            'pmr_modal' => $includeDashboardDetails
+                ? $this->pmrModalData($pile)
+                : null,
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function amrModalData(Pile $pile, ?float $pmrRate): array
+    {
+        $records = $pile->amrRecords;
+        $latestConduct = $records->max('conduct_number') ?? 1;
+        $latestRecords = $records->where('conduct_number', $latestConduct)->values();
+        $calculation = $this->amrCalculationService->calculate($latestRecords);
+        $validRecoveries = $records
+            ->filter(fn ($record): bool => $record->included_in_computation && $record->status === 'RECOMMENDED')
+            ->map(fn ($record): float => (float) $record->milling_recovery_percentage)
+            ->filter(fn (float $rate): bool => $rate > 0);
+        $mean = $validRecoveries->isNotEmpty() ? (float) $validRecoveries->avg() : null;
+        $amrRate = $calculation->amrRate ?? $mean;
+
+        return [
+            'records' => $latestRecords,
+            'calculation' => $calculation,
+            'pile' => $pile,
+            'first_record' => $latestRecords->first(),
+            'warehouse_name' => $pile->warehouse?->name ?? '—',
+            'pile_number' => $pile->pile_number ?? $pile->number ?? '—',
+            'variety' => $pile->variety ?? '—',
+            'modal_id' => 'dashboard-amr-'.$pile->id,
+            'amr_rate' => $amrRate,
+            'pmr_rate' => $pmrRate,
+            'reestablishment' => $this->pmrCalculationService->evaluateReestablishment($pmrRate, $amrRate),
+            'has_amr_trials' => $records->isNotEmpty(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function pmrModalData(Pile $pile): array
+    {
+        $records = $pile->pmrRecords;
+        $latestConduct = $records->max('conduct_number') ?? 1;
+        $latestRecords = $records->where('conduct_number', $latestConduct)->values();
+        $recommendedRecords = $records->filter(
+            fn ($record): bool => $record->included_in_computation && $record->status === 'RECOMMENDED',
+        );
+        $calculationRecords = $pile->pmr_status === 'recommended' && $recommendedRecords->isNotEmpty()
+            ? $recommendedRecords
+            : ($pile->pmr_status === 'recommended' ? $records : $latestRecords);
+        $calculation = $this->pmrCalculationService->calculate($calculationRecords);
+        $recommendedRates = $recommendedRecords
+            ->map(fn ($record): float => (float) $record->recovery_rate_percentage)
+            ->filter(fn (float $rate): bool => $rate > 0);
+        $mean = $recommendedRates->isNotEmpty() ? (float) $recommendedRates->avg() : null;
+        $pmrRate = $calculation->pmrRate ?? ($latestRecords->isNotEmpty() ? $mean : null);
+
+        $amrRate = $pile->amrCalculation?->amr_rate;
+        if ($amrRate === null) {
+            $amrRecords = $pile->amrRecords;
+            $recommendedAmrRecords = $amrRecords->filter(
+                fn ($record): bool => $record->included_in_computation && $record->status === 'RECOMMENDED',
+            );
+            $amrRecordsToAverage = $recommendedAmrRecords->isNotEmpty() ? $recommendedAmrRecords : $amrRecords;
+            $validAmrRates = $amrRecordsToAverage
+                ->filter(fn ($record): bool => (float) $record->palay_input_kg > 0)
+                ->map(fn ($record): float => (float) $record->milling_recovery_percentage);
+            $amrRate = $validAmrRates->isNotEmpty() ? (float) $validAmrRates->avg() : null;
+        }
+
+        return [
+            'records' => $latestRecords,
+            'calculation' => $calculation,
+            'pile' => $pile,
+            'first_record' => $latestRecords->first(),
+            'warehouse_name' => $pile->warehouse?->name ?? '—',
+            'pile_number' => $pile->pile_number ?? $pile->number ?? '—',
+            'variety' => $pile->variety ?? '—',
+            'modal_id' => 'dashboard-pmr-'.$pile->id,
+            'amr_rate' => $amrRate !== null ? (float) $amrRate : null,
+            'pmr_rate' => $pmrRate,
+            'reestablishment' => $this->pmrCalculationService->evaluateReestablishment(
+                $pmrRate,
+                $amrRate !== null ? (float) $amrRate : null,
+            ),
+            'has_pmr_trials' => $records->isNotEmpty(),
+        ];
+    }
+
+    /**
+     * @param  Collection<int, mixed>  $records
+     * @return array<int, float>
+     */
+    private function trialRates(Collection $records, string $rateAttribute): array
+    {
+        if ($records->isEmpty()) {
+            return [];
+        }
+
+        $latestConduct = $records->max('conduct_number') ?? 1;
+
+        return $records
+            ->where('conduct_number', $latestConduct)
+            ->sortBy('trial_number')
+            ->mapWithKeys(fn ($record): array => [(int) $record->trial_number => (float) $record->{$rateAttribute}])
+            ->filter(fn (float $rate): bool => $rate > 0)
+            ->all();
     }
 
     /**

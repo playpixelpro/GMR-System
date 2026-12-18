@@ -216,7 +216,8 @@
                         @if ($trial === 1)
                             <td rowspan="{{ $maxTrials }}" class="text-right font-bold">{{ $mean !== null ? number_format($mean, 2) : '—' }}</td>
                             <td rowspan="{{ $maxTrials }}" class="text-right font-bold text-primary">{{ $pmrRateValue !== null ? number_format($pmrRateValue, 2) : '—' }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-center">\n                                <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
+                            <td rowspan="{{ $maxTrials }}" class="text-center">
+                                <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
                             </td>
                         @endif
                     </tr>

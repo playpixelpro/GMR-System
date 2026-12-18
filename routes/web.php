@@ -185,13 +185,7 @@ Route::middleware('auth')->group(function (): void {
 });
 
 Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function (): void {
-    Route::get('/', function () {
-        if (auth()->user()?->hasRole('VIEWER')) {
-            return redirect()->route('amr.index');
-        }
-
-        return view('home');
-    })->name('home');
+    Route::get('/', [GmrSummaryController::class, 'dashboard'])->name('home');
 
     Route::middleware('can:access-data-entry')->group(function (): void {
         Route::get('/records/create', [DataEntryController::class, 'create'])->name(
