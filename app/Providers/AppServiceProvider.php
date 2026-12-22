@@ -45,6 +45,7 @@ class AppServiceProvider extends ServiceProvider
 
         // Rice-milling assignments and status changes.
         Gate::define('manage-millings', fn (User $user) => $user->hasRole('RMEC', 'ADMINISTRATOR'));
+        Gate::define('void-approved-gmr', fn (User $user) => $user->hasRole('ADMINISTRATOR'));
 
         // Logging milling accomplishment/progress per pile.
         Gate::define('view-milling', fn (User $user, Milling $milling) => $user->canAccessBranch($milling->branch_id));

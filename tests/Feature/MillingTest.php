@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\GmrApproval;
 use App\Models\GmrApprovalPile;
@@ -210,6 +211,122 @@ class MillingTest extends TestCase
 
         $this->assertFalse($pile->fresh()->isArchived());
         $this->assertSame('CANCEL-1', $pile->fresh()->active_number);
+    }
+
+    public function test_only_administrator_can_invalidate_an_approved_gmr_and_start_a_corrected_cycle(): void
+    {
+        [$branch, $pile] = $this->createApprovedPile('VOID-1', 5000);
+        $cancelledMilling = Milling::create([
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Acme Mill',
+            'reference_number' => 'PR-VOID-1',
+            'status' => 'cancelled',
+            'assigned_at' => now(),
+        ]);
+        $reason = 'Incorrect source volume was approved by mistake.';
+
+        $this->get(route('millings.index'))
+            ->assertOk()
+            ->assertDontSee('Mark an Approved GMR Invalid');
+        $this->post(route('millings.piles.invalidate-gmr'), [
+            'pile_id' => $pile->id,
+            'reason' => $reason,
+        ])->assertForbidden();
+
+        $administrator = User::factory()->create([
+            'role' => 'ADMINISTRATOR',
+            'must_change_password' => false,
+            'temporary_password_expires_at' => null,
+            'is_active' => true,
+        ]);
+        $this->actingAs($administrator)
+            ->get(route('millings.index'))
+            ->assertOk()
+            ->assertSee('Mark an Approved GMR Invalid');
+
+        $this->post(route('millings.piles.invalidate-gmr'), [
+            'pile_id' => $pile->id,
+            'reason' => '          ',
+        ])->assertSessionHasErrors(['reason']);
+
+        $this->post(route('millings.piles.invalidate-gmr'), [
+            'pile_id' => $pile->id,
+            'reason' => $reason,
+        ])->assertRedirect(route('millings.index'));
+
+        $pile->refresh();
+        $this->assertTrue($pile->isGmrVoided());
+        $this->assertSame('approved', $pile->gmr_status);
+        $this->assertSame($reason, $pile->gmr_void_reason);
+        $this->assertSame($administrator->id, $pile->gmr_voided_by);
+        $this->assertNull($pile->active_number);
+        $this->assertFalse($pile->canBeMilled());
+        $this->assertDatabaseHas('millings', ['id' => $cancelledMilling->id, 'pile_id' => $pile->id]);
+        $this->post(route('millings.store'), [
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Acme Mill',
+            'reference_number' => 'PR-VOID-REASSIGN',
+            'lot_number' => 'Lot 2',
+        ])->assertSessionHasErrors(['pile_id']);
+        $audit = AuditLog::query()
+            ->where('action', 'GMR_INVALIDATED')
+            ->where('pile_id', $pile->id)
+            ->sole();
+        $this->assertSame($administrator->id, $audit->user_id);
+        $this->assertSame($reason, $audit->metadata['reason']);
+
+        $this->patch(route('millings.update', $cancelledMilling), ['status' => 'ongoing'])
+            ->assertSessionHasErrors(['status']);
+        $this->post(route('millings.progress.store', $cancelledMilling), [
+            'progress_date' => now()->format('Y-m-d'),
+            'batch_number' => 'Batch 1',
+            'palay_input_kg' => 100,
+            'milled_rice_kg' => 60,
+        ])->assertSessionHasErrors(['milling']);
+
+        $newCycle = app(PileCycleService::class)->findOrCreateActive($pile->warehouse, 'VOID-1', [
+            'volume_kg' => 12000,
+        ]);
+        $this->assertNotSame($pile->id, $newCycle->id);
+        $this->assertSame(2, $newCycle->cycle_number);
+        $this->assertTrue($pile->fresh()->isGmrVoided());
+    }
+
+    public function test_admin_cannot_invalidate_an_approved_gmr_while_milling_is_active(): void
+    {
+        [$branch, $pile] = $this->createApprovedPile('VOID-ACTIVE', 5000);
+        $milling = Milling::create([
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Acme Mill',
+            'reference_number' => 'PR-VOID-ACTIVE',
+            'status' => 'ongoing',
+            'assigned_at' => now(),
+            'started_at' => now(),
+        ]);
+        $administrator = User::factory()->create([
+            'role' => 'ADMINISTRATOR',
+            'must_change_password' => false,
+            'temporary_password_expires_at' => null,
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($administrator)
+            ->post(route('millings.piles.invalidate-gmr'), [
+                'pile_id' => $pile->id,
+                'reason' => 'Incorrect data was found during review.',
+            ])
+            ->assertSessionHasErrors(['pile_id']);
+
+        $this->assertFalse($pile->fresh()->isGmrVoided());
+        $this->assertSame('ongoing', $milling->fresh()->status);
+        $this->assertSame('VOID-ACTIVE', $pile->fresh()->active_number);
+        $this->assertDatabaseMissing('audit_logs', [
+            'action' => 'GMR_INVALIDATED',
+            'pile_id' => $pile->id,
+        ]);
     }
 
     public function test_recording_progress_requires_batch_no_palay_input_and_milled_rice(): void
