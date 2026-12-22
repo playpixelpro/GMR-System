@@ -152,6 +152,11 @@
                                         </a>
                                     </li>
                                     <li>
+                                        <a href="{{ route('settings.security') }}" class="{{ request()->routeIs('settings.security*') ? 'menu-active' : '' }}">
+                                            <span class="icon-[tabler--shield-check] size-5"></span>Security
+                                        </a>
+                                    </li>
+                                    <li>
                                         <a href="{{ route('settings.activity-logs') }}" class="{{ request()->routeIs('settings.activity-logs*') ? 'menu-active' : '' }}">
                                             <span class="icon-[tabler--list-details] size-5"></span>Activity Logs
                                         </a>

@@ -43,6 +43,8 @@
             <a class="link link-primary text-sm" href="{{ route('password.request') }}">Forgot Password?</a>
         </div>
 
+        <x-turnstile-widget action="login" />
+
         <button class="btn btn-primary w-full" type="submit">Sign in</button>
 
         <p class="text-center text-sm">

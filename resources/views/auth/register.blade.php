@@ -48,6 +48,8 @@
             An Administrator must approve your branch assignment within <strong>8 hours</strong>. You can sign in after approval and password setup.
         </x-alert-box>
 
+        <x-turnstile-widget action="register" />
+
         <button class="btn btn-primary w-full" type="submit">Register</button>
     </form>
 
