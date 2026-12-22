@@ -85,36 +85,60 @@
 </form>
 
 @can('void-approved-gmr')
-    <section class="card mb-5 border border-warning/30 bg-warning/5 p-4 text-black shadow-sm">
-        <h2 class="text-sm font-semibold uppercase">Mark an Approved GMR Invalid</h2>
-        <p class="mt-1 text-xs text-base-content/70">
-            This preserves the approval, test data, and milling history. Cancel or complete active milling before invalidating its GMR.
-        </p>
+    <section class="relative mb-5 overflow-hidden rounded-xl border border-error/20 bg-base-100 text-black shadow-sm">
+        <div class="absolute inset-y-0 start-0 w-1 bg-error"></div>
+        <div class="flex flex-col gap-3 border-b border-base-content/10 bg-error/5 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div class="flex min-w-0 items-start gap-3">
+                <span class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-error/10 text-error">
+                    <span class="icon-[tabler--alert-triangle] size-5" aria-hidden="true"></span>
+                </span>
+                <div class="min-w-0">
+                    <h2 class="text-sm font-bold tracking-wide">Invalidate an Approved GMR</h2>
+                    <p class="mt-1 max-w-3xl text-xs leading-5 text-base-content/70">
+                        Keep the approval and milling history, but close this cycle and release its pile number for corrected data.
+                    </p>
+                </div>
+            </div>
+            <span class="badge badge-outline badge-error w-fit shrink-0 text-[10px] font-semibold uppercase tracking-wide">Administrator only</span>
+        </div>
+
+        <div class="px-4 py-4 sm:px-5">
+            <p class="mb-4 flex items-start gap-2 text-xs leading-5 text-base-content/70">
+                <span class="icon-[tabler--info-circle] mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true"></span>
+                Cancel or complete active milling first. This action is audited and cannot be undone.
+            </p>
         @if ($voidablePiles->isEmpty())
-            <p class="mt-3 text-sm text-base-content/70">No approved GMR piles without active milling are available to invalidate.</p>
+            <div class="rounded-lg border border-dashed border-base-content/20 bg-base-200/40 px-4 py-5 text-center">
+                <p class="text-sm font-medium">No eligible pile cycles</p>
+                <p class="mt-1 text-xs text-base-content/60">Approved GMR cycles with active milling must be cancelled or completed first.</p>
+            </div>
         @else
-            <form method="POST" action="{{ route('millings.piles.invalidate-gmr') }}" data-invalidate-gmr-form data-confirm-form data-confirm-message="Mark this approved GMR invalid? The action will be audited and cannot be undone." class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(16rem,1fr)_minmax(20rem,2fr)_auto] lg:items-end">
+            <form method="POST" action="{{ route('millings.piles.invalidate-gmr') }}" data-invalidate-gmr-form data-confirm-form data-confirm-message="Mark this approved GMR invalid? The action will be audited and cannot be undone." class="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
                 @csrf
-                <label class="form-control">
-                    <span class="label-text mb-2 text-sm font-semibold text-black">Approved pile cycle *</span>
-                    <select name="pile_id" class="select select-bordered min-h-11 text-black" required data-invalidate-gmr-pile>
+                <label class="form-control lg:col-span-4">
+                    <span class="label-text mb-2 text-xs font-bold uppercase tracking-wide text-base-content/70">Approved pile cycle <span class="text-error">*</span></span>
+                    <select name="pile_id" class="select select-bordered min-h-12 w-full text-sm text-black focus:border-error focus:outline-error/20" required data-invalidate-gmr-pile>
                         <option value="">Select a pile</option>
                         @foreach ($voidablePiles as $voidablePile)
                             <option value="{{ $voidablePile->id }}" @selected((string) old('pile_id') === (string) $voidablePile->id)>
-                                Pile {{ $voidablePile->pile_number ?? $voidablePile->number }} · Cycle {{ $voidablePile->cycle_number }} · {{ $voidablePile->warehouse?->name ?? 'No warehouse' }} ({{ $voidablePile->branch?->name ?? 'No branch' }})
+                                Pile {{ $voidablePile->pile_number ?? $voidablePile->number }} · Cycle {{ $voidablePile->cycle_number }} — {{ $voidablePile->warehouse?->name ?? 'No warehouse' }} · {{ $voidablePile->branch?->name ?? 'No branch' }}
                             </option>
                         @endforeach
                     </select>
                     @error('pile_id') <span class="mt-1 text-xs text-error">{{ $message }}</span> @enderror
                 </label>
-                <label class="form-control">
-                    <span class="label-text mb-2 text-sm font-semibold text-black">Reason for invalidation *</span>
-                    <textarea name="reason" rows="2" minlength="10" maxlength="2000" class="textarea textarea-bordered w-full text-black" required>{{ old('reason') }}</textarea>
+                <label class="form-control lg:col-span-6">
+                    <span class="label-text mb-2 text-xs font-bold uppercase tracking-wide text-base-content/70">Reason for invalidation <span class="text-error">*</span></span>
+                    <textarea name="reason" rows="2" minlength="10" maxlength="2000" placeholder="Describe the data error and how it was confirmed…" class="textarea textarea-bordered min-h-20 w-full resize-y text-sm leading-5 text-black placeholder:text-base-content/40 focus:border-error focus:outline-error/20" required>{{ old('reason') }}</textarea>
                     @error('reason') <span class="mt-1 text-xs text-error">{{ $message }}</span> @enderror
                 </label>
-                <button type="submit" class="btn btn-warning min-h-11">Mark GMR Invalid</button>
+                <button type="submit" class="btn btn-error min-h-12 gap-2 px-4 text-sm font-semibold lg:col-span-2 lg:self-end">
+                    <span class="icon-[tabler--circle-x] size-4" aria-hidden="true"></span>
+                    Invalidate GMR
+                </button>
             </form>
         @endif
+        </div>
     </section>
 @endcan
 
