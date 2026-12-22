@@ -78,6 +78,7 @@ class GmrApprovalController extends Controller
 
         // Filter pile IDs to only those belonging to the selected branch.
         $allowedPileIds = Pile::whereIn('id', $validated['selected_piles'])
+            ->whereNull('archived_at')
             ->where(function ($query) use ($branch): void {
                 $query
                     ->where('branch_id', $branch->id)

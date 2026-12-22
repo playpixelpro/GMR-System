@@ -58,7 +58,106 @@
     </div>
 </form>
 
-<section class="overflow-hidden border border-base-content/30 bg-base-100 text-base-content">
+<section data-dashboard-mobile-cards class="space-y-3 2xl:hidden">
+    @forelse ($rows as $row)
+        <details data-dashboard-pile-card class="group overflow-hidden rounded-lg border border-base-content/30 bg-base-100 text-base-content shadow-sm">
+            <summary class="flex cursor-pointer list-none items-center gap-3 p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+                <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-base-200 font-mono text-sm font-semibold">{{ $loop->iteration }}</span>
+                <span class="min-w-0 flex-1">
+                    <span class="block truncate text-sm font-semibold">{{ $row['warehouse'] }}</span>
+                    <span class="mt-0.5 block truncate text-xs text-base-content/70">{{ $row['branch'] }} · Pile {{ $row['pile'] }} · Cycle {{ $row['cycle_number'] ?? 1 }}</span>
+                </span>
+                <span class="shrink-0 text-end">
+                    <span class="block text-[10px] font-semibold uppercase text-base-content/60">GMR</span>
+                    <span class="font-mono text-sm font-bold">{{ $formatPercentage($row['gmr']) }}</span>
+                </span>
+                <svg class="size-5 shrink-0 transition-transform group-open:rotate-180" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="m5 7.5 5 5 5-5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+            </summary>
+
+            <div class="space-y-3 border-t border-base-content/10 p-3">
+                <dl class="grid grid-cols-2 gap-2 text-sm">
+                    <div class="rounded-md bg-base-200/60 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">Variety</dt>
+                        <dd class="mt-0.5 break-words">{{ $row['variety'] ?? '—' }}</dd>
+                    </div>
+                    <div class="rounded-md bg-base-200/60 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">Purity</dt>
+                        <dd class="mt-0.5 font-mono">{{ $row['purity'] !== null ? number_format((float) $row['purity'], 2).'%' : '—' }}</dd>
+                    </div>
+                    <div class="col-span-2 rounded-md bg-base-200/60 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">Pile Volume (bags)</dt>
+                        <dd class="mt-0.5 font-mono">{{ $row['volume_bags'] !== null ? number_format((float) $row['volume_bags'], 3) : '—' }}</dd>
+                    </div>
+                </dl>
+
+                <dl class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+                    <div class="rounded-md border border-base-content/10 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">AMR</dt>
+                        <dd class="mt-0.5 font-mono font-semibold">
+                            <button type="button" class="cursor-pointer underline underline-offset-2" data-dashboard-open="dashboard-amr-{{ $row['id'] }}">{{ $formatPercentage($row['amr']) }}</button>
+                        </dd>
+                    </div>
+                    <div class="rounded-md border border-base-content/10 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">PMR</dt>
+                        <dd class="mt-0.5 font-mono font-semibold">
+                            <button type="button" class="cursor-pointer underline underline-offset-2" data-dashboard-open="dashboard-pmr-{{ $row['id'] }}">{{ $formatPercentage($row['pmr']) }}</button>
+                        </dd>
+                    </div>
+                    <div class="rounded-md border border-base-content/10 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">EMR</dt>
+                        <dd class="mt-0.5 font-mono">{{ $row['emr'] !== 'N/A' ? str_replace('%', '', $row['emr']) : '—' }}</dd>
+                    </div>
+                    <div class="rounded-md border border-base-content/10 p-2">
+                        <dt class="text-[10px] font-semibold uppercase text-base-content/60">GMR</dt>
+                        <dd class="mt-0.5 font-mono font-semibold">
+                            <button type="button" class="cursor-pointer underline underline-offset-2" data-dashboard-open="dashboard-gmr-{{ $row['id'] }}">{{ $formatPercentage($row['gmr']) }}</button>
+                        </dd>
+                    </div>
+                </dl>
+
+                <div class="space-y-2">
+                    <h2 class="text-xs font-semibold uppercase tracking-wide text-base-content/70">Trial results</h2>
+                    @for ($trialNumber = 1; $trialNumber <= 3; $trialNumber++)
+                        @php
+                            $detailType = match ($trialNumber) {
+                                1 => 'amr',
+                                2 => 'pmr',
+                                default => 'gmr',
+                            };
+                            $detailButtonColor = match ($detailType) {
+                                'amr' => 'btn-primary',
+                                'pmr' => 'btn-secondary',
+                                default => 'btn-info',
+                            };
+                        @endphp
+                        <div class="rounded-md border border-base-content/15 p-2.5">
+                            <div class="mb-2 flex items-center justify-between gap-2">
+                                <h3 class="text-sm font-semibold">Trial {{ $trialNumber }}</h3>
+                                <button type="button" class="btn btn-outline {{ $detailButtonColor }} btn-xs min-h-7 px-2 text-xs" data-dashboard-open="dashboard-{{ $detailType }}-{{ $row['id'] }}">{{ strtoupper($detailType) }} details</button>
+                            </div>
+                            <dl class="grid grid-cols-2 gap-2 text-sm">
+                                <div>
+                                    <dt class="text-[10px] font-semibold uppercase text-base-content/60">Test Milling Trial Rate</dt>
+                                    <dd class="mt-0.5 font-mono">{{ $formatTrialRate($row['amr_trial_rates'][$trialNumber] ?? null) }}</dd>
+                                </div>
+                                <div>
+                                    <dt class="text-[10px] font-semibold uppercase text-base-content/60">Laboratory Trial Rate</dt>
+                                    <dd class="mt-0.5 font-mono">{{ $formatTrialRate($row['pmr_trial_rates'][$trialNumber] ?? null) }}</dd>
+                                </div>
+                            </dl>
+                        </div>
+                    @endfor
+                </div>
+            </div>
+        </details>
+    @empty
+        <p class="rounded-lg border border-base-content/30 bg-base-100 px-4 py-8 text-center text-sm text-base-content">No records found for the selected filters.</p>
+    @endforelse
+</section>
+
+<section class="hidden overflow-hidden border border-base-content/30 bg-base-100 text-base-content 2xl:block">
     <div class="overflow-x-auto">
         <table class="table table-sm table-fixed min-w-[90rem] border-collapse text-xs">
             <thead>
@@ -86,7 +185,7 @@
                             @if ($trialNumber === 1)
                                 <td rowspan="3" class="w-12 align-middle border border-base-content/30 font-mono">{{ $loop->iteration }}</td>
                                 <td rowspan="3" class="w-44 max-w-44 align-middle border border-base-content/30 whitespace-normal break-words text-start font-medium">{{ $row['warehouse'] }}</td>
-                                <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}</td>
+                                <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $row['cycle_number'] ?? 1 }}</span></td>
                                 <td rowspan="3" class="align-middle border border-base-content/30">{{ $row['variety'] ?? '—' }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30 font-mono">{{ $row['purity'] !== null ? number_format((float) $row['purity'], 2).'%' : '—' }}</td>
                                 <td rowspan="3" class="w-28 max-w-28 align-middle border border-base-content/30 whitespace-nowrap text-end font-mono">{{ $row['volume_bags'] !== null ? number_format((float) $row['volume_bags'], 3) : '—' }}</td>

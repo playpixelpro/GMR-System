@@ -139,6 +139,7 @@ class TestMillingReportController extends Controller
     {
         $formType = $this->validatedFormType($formType);
         $this->authorizePile($request, $pile);
+        abort_if($pile->isArchived(), 403, 'A completed and archived pile cycle is read-only.');
         if ($this->isBelowMinimumReportVolume($pile)) {
             return redirect()->route('test-milling-reports.index', ['form_type' => $formType])
                 ->with('status', self::MINIMUM_REPORT_VOLUME_MESSAGE);

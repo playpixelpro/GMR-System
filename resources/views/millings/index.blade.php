@@ -120,7 +120,7 @@
                         <tr class="border-b border-base-content/10 hover:bg-base-200/30">
                             <td class="font-medium font-mono text-xs">{{ $milling->reference_number ?? '—' }}</td>
                             <td>{{ $milling->branch?->name ?? '—' }}</td>
-                            <td class="font-semibold">{{ $milling->pile?->pile_number ?? ($milling->pile?->number ?? '—') }}</td>
+                            <td class="font-semibold">{{ $milling->pile?->pile_number ?? ($milling->pile?->number ?? '—') }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $milling->pile?->cycle_number ?? 1 }}</span></td>
                             <td class="text-sm">{{ $milling->pile?->warehouse?->name ?? '—' }}</td>
                             <td>{{ $milling->miller ?? '—' }}</td>
                             <td class="text-end font-mono">{{ $milling->target_volume_kg !== null ? number_format((float) $milling->target_volume_kg, 3) : 'N/A' }}</td>

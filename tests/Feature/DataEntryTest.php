@@ -329,6 +329,29 @@ class DataEntryTest extends TestCase
         $this->assertDatabaseCount('amr_records', 0);
     }
 
+    public function test_typed_approved_pile_number_cannot_bypass_the_gmr_lock(): void
+    {
+        $branch = Branch::where('name', 'North Cotabato')->firstOrFail();
+        $warehouse = $branch->warehouses()->create(['name' => 'Typed GMR Locked Warehouse']);
+        $pile = $warehouse->piles()->create([
+            'number' => '779',
+            'pile_number' => '779',
+            'branch_id' => $branch->id,
+            'gmr_status' => 'approved',
+        ]);
+
+        $payload = $this->trialPayload($branch, $warehouse, $pile);
+        unset($payload['pile_id']);
+        $payload['pile_number'] = $pile->number;
+
+        $this->post(route('records.store'), $payload)
+            ->assertRedirect()
+            ->assertSessionHasErrors('pile');
+
+        $this->assertDatabaseCount('amr_records', 0);
+        $this->assertDatabaseCount('piles', 1);
+    }
+
     public function test_saving_against_a_locked_conduct_returns_to_the_form_with_errors(): void
     {
         $branch = Branch::where('name', 'North Cotabato')->firstOrFail();

@@ -48,6 +48,9 @@ class Pile extends Model
         'gmr_status',
         'gmr_approval_pile_id',
         'gmr_locked_at',
+        'cycle_number',
+        'active_number',
+        'archived_at',
     ];
 
     protected function casts(): array
@@ -59,6 +62,7 @@ class Pile extends Model
             'volume_kg' => 'decimal:3',
             'test_milling_volume_kg' => 'decimal:3',
             'gmr_locked_at' => 'datetime',
+            'archived_at' => 'datetime',
         ];
     }
 
@@ -73,6 +77,14 @@ class Pile extends Model
                 $pile->number = $pile->pile_number;
             } elseif (! empty($pile->number) && empty($pile->pile_number)) {
                 $pile->pile_number = $pile->number;
+            }
+
+            if ($pile->archived_at === null && empty($pile->active_number)) {
+                $pile->active_number = $pile->number;
+            }
+
+            if (empty($pile->cycle_number)) {
+                $pile->cycle_number = 1;
             }
         });
     }
@@ -129,6 +141,11 @@ class Pile extends Model
     public function isGmrLocked(): bool
     {
         return $this->gmr_status === 'approved';
+    }
+
+    public function isArchived(): bool
+    {
+        return $this->archived_at !== null;
     }
 
     public function isGmrApproved(): bool

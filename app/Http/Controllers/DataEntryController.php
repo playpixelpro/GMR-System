@@ -14,6 +14,7 @@ use App\Models\Pile;
 use App\Models\PmrRecord;
 use App\Models\Warehouse;
 use App\Services\AmrCalculationService;
+use App\Services\PileCycleService;
 use App\Services\PmrCalculationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -43,7 +44,9 @@ class DataEntryController extends Controller
 
         $branchesQuery = Branch::orderBy('name');
         $warehousesQuery = Warehouse::orderBy('name');
-        $pilesQuery = Pile::with(['amrRecords', 'pmrRecords', 'warehouse', 'pmrCalculation'])->orderBy('number');
+        $pilesQuery = Pile::with(['amrRecords', 'pmrRecords', 'warehouse', 'pmrCalculation'])
+            ->whereNull('archived_at')
+            ->orderBy('number');
 
         if ($userBranchId) {
             $branchesQuery->where('id', $userBranchId);
@@ -557,7 +560,7 @@ class DataEntryController extends Controller
         );
     }
 
-    public function store(StoreDataEntryRequest $request): RedirectResponse
+    public function store(StoreDataEntryRequest $request, PileCycleService $pileCycles): RedirectResponse
     {
         $validated = $request->validated();
 
@@ -576,6 +579,7 @@ class DataEntryController extends Controller
         $createdCount = DB::transaction(function () use (
             $validated,
             $recordClass,
+            $pileCycles,
         ): int {
             if (! empty($validated['branch_id'])) {
                 $branch = Branch::findOrFail($validated['branch_id']);
@@ -605,33 +609,26 @@ class DataEntryController extends Controller
                     ->where('warehouse_id', $warehouse->id)
                     ->firstOrFail();
 
-                // A pile whose GMR is approved/locked cannot receive new test
-                // milling data. Throwing (rather than returning a redirect) keeps
-                // us inside the int-typed transaction closure and sends the user
-                // back to the data-entry form with the error and their old input.
-                if ($pile->isGmrLocked()) {
-                    throw ValidationException::withMessages([
-                        'pile' => "This pile's GMR has been approved and locked by the Central Office and can no longer accept new test milling data.",
-                    ]);
-                }
             } else {
-                $pile = Pile::firstOrCreate(
-                    [
-                        'warehouse_id' => $warehouse->id,
-                        'number' => trim((string) $pileNumber),
-                    ],
-                    [
-                        'branch_id' => $branch->id,
-                        'pile_number' => trim((string) $pileNumber),
-                        'variety' => $validated['variety'],
-                        'purity' => $validated['purity'],
-                        'mc' => $validated['mc'],
-                        'quality' => $validated['quality'],
-                        'aged_months' => $validated['aged'],
-                        'volume_kg' => $validated['volume'],
-                        'test_milling_volume_kg' => $validated['test_milling_volume'] ?? null,
-                    ],
-                );
+                $pile = $pileCycles->findOrCreateActive($warehouse, (string) $pileNumber, [
+                    'variety' => $validated['variety'],
+                    'purity' => $validated['purity'],
+                    'mc' => $validated['mc'],
+                    'quality' => $validated['quality'],
+                    'aged_months' => $validated['aged'],
+                    'volume_kg' => $validated['volume'],
+                    'test_milling_volume_kg' => $validated['test_milling_volume'] ?? null,
+                ]);
+            }
+
+            // Enforce the approved-GMR lock for both selected and typed pile
+            // number paths. Archived cycles are immutable history as well.
+            if ($pile->isGmrLocked() || $pile->isArchived()) {
+                throw ValidationException::withMessages([
+                    'pile' => $pile->isArchived()
+                        ? 'This pile cycle has been archived after milling and cannot receive new test milling data.'
+                        : "This pile's GMR has been approved and locked by the Central Office and can no longer accept new test milling data.",
+                ]);
             }
 
             $currentConductNumber =
@@ -887,7 +884,7 @@ class DataEntryController extends Controller
         return response()->json($warehouse, 201);
     }
 
-    public function createPile(Request $request): JsonResponse
+    public function createPile(Request $request, PileCycleService $pileCycles): JsonResponse
     {
         /** @var User|null $currentUser */
         $currentUser = Auth::user();
@@ -904,16 +901,7 @@ class DataEntryController extends Controller
 
         $warehouse = Warehouse::findOrFail($validated['warehouse_id']);
 
-        $pile = Pile::firstOrCreate(
-            [
-                'warehouse_id' => $validated['warehouse_id'],
-                'number' => trim($validated['number']),
-            ],
-            [
-                'branch_id' => $warehouse->branch_id,
-                'pile_number' => trim($validated['number']),
-            ],
-        );
+        $pile = $pileCycles->findOrCreateActive($warehouse, $validated['number']);
 
         return response()->json($pile, 201);
     }

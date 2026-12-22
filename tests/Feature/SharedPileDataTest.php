@@ -375,7 +375,7 @@ class SharedPileDataTest extends TestCase
         );
     }
 
-    public function test_database_unique_constraint_enforces_one_pile_per_branch_warehouse_and_pile_number(): void
+    public function test_database_unique_constraint_enforces_one_active_pile_number_per_warehouse(): void
     {
         $branch = Branch::create(['name' => 'General Santos']);
         $warehouse = Warehouse::create([
@@ -398,6 +398,7 @@ class SharedPileDataTest extends TestCase
             'warehouse_id' => $warehouse->id,
             'pile_number' => 'P-100',
             'number' => 'P-100-alt',
+            'active_number' => 'P-100',
             'created_at' => now(),
             'updated_at' => now(),
         ]);
