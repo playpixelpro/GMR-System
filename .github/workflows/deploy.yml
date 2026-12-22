@@ -25,6 +25,8 @@ jobs:
           password: ${{ secrets.SSH_PASSWORD }}
           port: ${{ secrets.SSH_PORT || 22 }}
           script: |
+            set -e
+
             TARGET_DIR="${{ secrets.DEPLOY_PATH || '/home/playpixe5iHL/web/gmr.nfa12.top/public_html' }}"
 
             if [ ! -d "$TARGET_DIR" ]; then

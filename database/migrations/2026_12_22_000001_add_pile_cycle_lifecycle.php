@@ -75,11 +75,12 @@ return new class extends Migration
 
         $existingIndexes = Schema::getIndexListing('piles');
 
-        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes, $newIndexes): void {
-            foreach ($oldIndexes as $index) {
-                if (in_array($index, $existingIndexes, true)) {
-                    $table->dropUnique($index);
-                }
+        // Keep a dedicated leftmost-column index for the warehouse foreign key
+        // before removing the legacy composite unique index. Some MySQL
+        // installations keep the FK bound to that legacy index during a swap.
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $newIndexes): void {
+            if (! in_array('piles_warehouse_id_index', $existingIndexes, true)) {
+                $table->index('warehouse_id', 'piles_warehouse_id_index');
             }
 
             if (! in_array($newIndexes[0], $existingIndexes, true)) {
@@ -88,6 +89,16 @@ return new class extends Migration
 
             if (! in_array($newIndexes[1], $existingIndexes, true)) {
                 $table->unique(['warehouse_id', 'number', 'cycle_number'], $newIndexes[1]);
+            }
+        });
+
+        $existingIndexes = Schema::getIndexListing('piles');
+
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes): void {
+            foreach ($oldIndexes as $index) {
+                if (in_array($index, $existingIndexes, true)) {
+                    $table->dropUnique($index);
+                }
             }
         });
     }

@@ -452,6 +452,8 @@ class SharedPileDataTest extends TestCase
         $this->assertNotNull($pile->archived_at);
         $this->assertTrue(Schema::hasIndex('piles', 'piles_warehouse_active_number_unique', 'unique'));
         $this->assertTrue(Schema::hasIndex('piles', 'piles_warehouse_number_cycle_unique', 'unique'));
+        $this->assertTrue(Schema::hasIndex('piles', 'piles_warehouse_id_index'));
+        $this->assertFalse(Schema::hasIndex('piles', 'piles_warehouse_id_number_unique'));
         $this->assertTrue(Schema::hasForeignKey('piles', ['gmr_voided_by']));
     }
 }
