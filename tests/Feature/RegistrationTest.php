@@ -21,7 +21,9 @@ class RegistrationTest extends TestCase
         $this->get(route('register'))
             ->assertOk()
             ->assertSee('Cebu Branch')
-            ->assertSee('Davao Branch');
+            ->assertSee('Davao Branch')
+            ->assertSee('password setup link will be emailed to you')
+            ->assertDontSee('temporary password will be emailed to you');
     }
 
     public function test_registration_confirmation_page_advises_checking_email(): void
@@ -187,6 +189,28 @@ class RegistrationTest extends TestCase
         $this->actingAs($staff)
             ->post(route('users.confirm-registration', $user))
             ->assertForbidden();
+    }
+
+    public function test_admin_user_list_hides_approval_for_expired_registration(): void
+    {
+        $admin = User::factory()->create([
+            'role' => 'ADMINISTRATOR',
+            'must_change_password' => false,
+        ]);
+        $branch = Branch::create(['name' => 'Cebu Branch']);
+        User::factory()->create([
+            'name' => 'Expired Pending User',
+            'role' => 'STAFF',
+            'branch_id' => $branch->id,
+            'is_active' => false,
+            'registration_expires_at' => now()->subMinute(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('users.index'))
+            ->assertOk()
+            ->assertSee('Registration expired')
+            ->assertDontSee('Approve registration');
     }
 
     public function test_admin_created_users_have_no_registration_window(): void

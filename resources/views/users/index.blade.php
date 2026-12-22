@@ -146,7 +146,15 @@
                             @endif
                         </td>
                         <td>
-                            @if ($user->isRegistrationPending())
+                            @if ($user->isRegistrationExpired())
+                                <div class="space-y-0.5">
+                                    <span class="badge badge-soft badge-error text-xs font-semibold inline-flex items-center gap-1">
+                                        <span class="icon-[tabler--clock-off] size-3.5"></span>
+                                        <span>Registration expired</span>
+                                    </span>
+                                    <div class="text-[11px] text-error/80">Expired {{ $user->registration_expires_at?->format('M d, Y h:i A') }}</div>
+                                </div>
+                            @elseif ($user->isRegistrationPending())
                                 <div class="space-y-0.5">
                                     <span class="badge badge-soft badge-warning text-xs font-semibold inline-flex items-center gap-1">
                                         <span class="icon-[tabler--clock] size-3.5"></span>
@@ -263,7 +271,7 @@
                                         <span>Reset password</span>
                                     </button>
                                 @endif
-                                @if ($user->isRegistrationPending() && $user->id !== auth()->id())
+                                @if ($user->isRegistrationPending() && ! $user->isRegistrationExpired() && $user->disabled_at === null && $user->branch_id !== null && $user->id !== auth()->id())
                                     <form method="POST" action="{{ route('users.confirm-registration', $user) }}">
                                         @csrf
                                         <button class="btn btn-xs btn-outline btn-success inline-flex items-center gap-1" type="submit" title="Approve registration and email a password setup link">

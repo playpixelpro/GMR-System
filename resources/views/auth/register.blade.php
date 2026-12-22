@@ -8,7 +8,7 @@
         <img src="{{ asset('new-nfa-logo.webp') }}" alt="NFA logo" class="size-16 object-contain">
     </div>
     <h1 class="text-2xl font-semibold">Register Staff Account</h1>
-    <p class="mt-1 text-sm text-base-content/70">Create an account to access your assigned branch. A temporary password will be emailed to you, and an Administrator must confirm your account.</p>
+    <p class="mt-1 text-sm text-base-content/70">Create an account to access your assigned branch. After an Administrator approves your account, a password setup link will be emailed to you.</p>
 
     @if ($errors->any())
         <x-alert-box type="error" class="mt-4" dismissible>
