@@ -9,6 +9,7 @@ use App\Models\Milling;
 use App\Models\Pile;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\PileCycleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -150,6 +151,65 @@ class MillingTest extends TestCase
         $this->assertSame('completed', $milling->status);
         $this->assertNotNull($milling->completed_at);
         $this->assertEquals(5000, $milling->cumulativeMilledKg());
+        $this->assertTrue($pile->fresh()->isArchived());
+        $this->assertNull($pile->fresh()->active_number);
+    }
+
+    public function test_completed_milling_archives_cycle_and_same_number_starts_a_new_record(): void
+    {
+        [$branch, $pile] = $this->createApprovedPile('CYCLE-1', 5000);
+        $milling = Milling::create([
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Acme Mill',
+            'reference_number' => 'PR-2026-CYCLE',
+            'status' => 'assigned',
+            'target_volume_kg' => 5000,
+            'assigned_at' => now(),
+        ]);
+
+        $this->patch(route('millings.update', $milling), [
+            'status' => 'completed',
+            'remarks' => 'Finished',
+        ])->assertRedirect(route('millings.show', $milling));
+
+        $pile->refresh();
+        $this->assertTrue($pile->isArchived());
+        $this->assertSame('completed', $milling->fresh()->status);
+        $this->assertDatabaseHas('millings', ['id' => $milling->id, 'pile_id' => $pile->id]);
+
+        $this->patch(route('millings.update', $milling), ['status' => 'ongoing'])
+            ->assertSessionHasErrors(['status']);
+
+        $newCycle = app(PileCycleService::class)->findOrCreateActive($pile->warehouse, 'CYCLE-1', [
+            'volume_kg' => 12000,
+        ]);
+
+        $this->assertNotSame($pile->id, $newCycle->id);
+        $this->assertSame('CYCLE-1', $newCycle->pile_number);
+        $this->assertSame(2, $newCycle->cycle_number);
+        $this->assertSame(1, $pile->fresh()->cycle_number);
+        $this->assertTrue($pile->fresh()->isArchived());
+        $this->assertFalse($newCycle->isArchived());
+    }
+
+    public function test_cancelled_milling_does_not_archive_pile_cycle(): void
+    {
+        [$branch, $pile] = $this->createApprovedPile('CANCEL-1', 5000);
+        $milling = Milling::create([
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Acme Mill',
+            'reference_number' => 'PR-2026-CANCEL',
+            'status' => 'assigned',
+            'assigned_at' => now(),
+        ]);
+
+        $this->patch(route('millings.update', $milling), ['status' => 'cancelled'])
+            ->assertRedirect(route('millings.show', $milling));
+
+        $this->assertFalse($pile->fresh()->isArchived());
+        $this->assertSame('CANCEL-1', $pile->fresh()->active_number);
     }
 
     public function test_recording_progress_requires_batch_no_palay_input_and_milled_rice(): void

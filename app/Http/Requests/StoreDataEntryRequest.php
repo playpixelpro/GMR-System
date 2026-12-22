@@ -100,6 +100,7 @@ class StoreDataEntryRequest extends FormRequest
                 'warehouse_id',
                 $this->input('warehouse_id'),
             )
+                ->whereNull('archived_at')
                 ->where('number', $pileNumber)
                 ->first();
             if ($existingPile) {

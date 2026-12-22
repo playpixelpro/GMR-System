@@ -31,6 +31,32 @@ class GmrSummaryDashboardTest extends TestCase
         $this->actingAs($this->user);
     }
 
+    public function test_home_dashboard_renders_mobile_pile_cards_with_existing_details(): void
+    {
+        $branch = Branch::create(['name' => 'Mobile Branch']);
+        $warehouse = Warehouse::create([
+            'branch_id' => $branch->id,
+            'name' => 'Mobile Warehouse',
+        ]);
+        $pile = $this->createPile($warehouse, 'MOBILE-1', 5000);
+        $this->createAmrRecord($pile, 61.5);
+        $this->createPmrRecord($pile, 62.5);
+
+        $this->get(route('home'))
+            ->assertOk()
+            ->assertSee('data-dashboard-mobile-cards', false)
+            ->assertSee('data-dashboard-pile-card', false)
+            ->assertSee('2xl:hidden', false)
+            ->assertSee('2xl:block', false)
+            ->assertSee('Mobile Warehouse')
+            ->assertSee('MOBILE-1')
+            ->assertSee('Test Milling Trial Rate')
+            ->assertSee('Laboratory Trial Rate')
+            ->assertSee('data-dashboard-open="dashboard-amr-'.$pile->id.'"', false)
+            ->assertSee('data-dashboard-open="dashboard-pmr-'.$pile->id.'"', false)
+            ->assertSee('data-dashboard-open="dashboard-gmr-'.$pile->id.'"', false);
+    }
+
     public function test_summary_dashboard_computes_gmr_and_applies_filters(): void
     {
         $branch = Branch::create(['name' => 'Included Branch']);

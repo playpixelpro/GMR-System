@@ -40,6 +40,7 @@
                         $volumeBags = $pile->volume_kg !== null ? round((float) $pile->volume_kg / 50, 3) : null;
                         $pileLabel = ($pile->pile_number ?? ($pile->number ?? '#'.$pile->id))
                             . ' · ' . ($pile->warehouse?->name ?? '—')
+                            . ' · Cycle ' . ($pile->cycle_number ?? 1)
                             . ($volumeBags !== null ? ' · ' . number_format($volumeBags, 3) . ' bags' : '');
                     @endphp
                     <option value="{{ $pile->id }}" data-branch-id="{{ $pileBranchId }}" data-warehouse="{{ $pile->warehouse?->name ?? '—' }}" data-volume="{{ $volumeBags !== null ? number_format($volumeBags, 3) . ' bags' : 'N/A' }}" data-variety="{{ $pile->variety ?? '' }}" data-quality="{{ $pile->quality ?? '' }}">

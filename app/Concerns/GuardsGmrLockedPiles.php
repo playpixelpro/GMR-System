@@ -28,6 +28,16 @@ trait GuardsGmrLockedPiles
         Request $request,
         string $action = 'modify',
     ): void {
+        if ($pile->isArchived()) {
+            $message = 'This pile cycle has been archived after milling and can no longer be '.$action.'.';
+
+            if ($request->expectsJson() || $request->ajax()) {
+                throw ValidationException::withMessages(['pile' => $message]);
+            }
+
+            abort(403, $message);
+        }
+
         if (! $pile->isGmrLocked()) {
             return;
         }
