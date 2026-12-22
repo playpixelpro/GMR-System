@@ -9,15 +9,47 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('piles', function (Blueprint $table): void {
-            $table->unsignedInteger('cycle_number')->default(1)->after('number');
-            $table->string('active_number', 50)->nullable()->after('cycle_number');
-            $table->timestamp('archived_at')->nullable()->after('gmr_locked_at');
-        });
+        $missingColumns = [];
 
-        // Existing rows are the first cycle. Completed records with no active
-        // milling are archived immediately while preserving all history.
-        DB::table('piles')->update(['active_number' => DB::raw('number')]);
+        if (! Schema::hasColumn('piles', 'cycle_number')) {
+            $missingColumns[] = 'cycle_number';
+        }
+
+        if (! Schema::hasColumn('piles', 'active_number')) {
+            $missingColumns[] = 'active_number';
+        }
+
+        if (! Schema::hasColumn('piles', 'archived_at')) {
+            $missingColumns[] = 'archived_at';
+        }
+
+        if ($missingColumns !== []) {
+            Schema::table('piles', function (Blueprint $table) use ($missingColumns): void {
+                if (in_array('cycle_number', $missingColumns, true)) {
+                    $table->unsignedInteger('cycle_number')->default(1)->after('number');
+                }
+
+                if (in_array('active_number', $missingColumns, true)) {
+                    $table->string('active_number', 50)->nullable()->after('cycle_number');
+                }
+
+                if (in_array('archived_at', $missingColumns, true)) {
+                    $table->timestamp('archived_at')->nullable()->after('gmr_locked_at');
+                }
+            });
+        }
+
+        // Backfill only rows the original migration has not already processed.
+        // This keeps retries from reopening archived rows or replacing cycle data.
+        $activePileBackfill = DB::table('piles')
+            ->whereNull('active_number')
+            ->whereNull('archived_at');
+
+        if (Schema::hasColumn('piles', 'gmr_voided_at')) {
+            $activePileBackfill->whereNull('gmr_voided_at');
+        }
+
+        $activePileBackfill->update(['active_number' => DB::raw('number')]);
 
         $completedPileIds = DB::table('millings')
             ->select('pile_id')
@@ -29,13 +61,34 @@ return new class extends Migration
         DB::table('piles')
             ->whereIn('id', $completedPileIds)
             ->whereNotIn('id', $activePileIds)
+            ->whereNull('archived_at')
             ->update(['archived_at' => now(), 'active_number' => null]);
 
-        Schema::table('piles', function (Blueprint $table): void {
-            $table->dropUnique('piles_warehouse_id_number_unique');
-            $table->dropUnique('piles_branch_warehouse_pile_unique');
-            $table->unique(['warehouse_id', 'active_number'], 'piles_warehouse_active_number_unique');
-            $table->unique(['warehouse_id', 'number', 'cycle_number'], 'piles_warehouse_number_cycle_unique');
+        $oldIndexes = [
+            'piles_warehouse_id_number_unique',
+            'piles_branch_warehouse_pile_unique',
+        ];
+        $newIndexes = [
+            'piles_warehouse_active_number_unique',
+            'piles_warehouse_number_cycle_unique',
+        ];
+
+        $existingIndexes = Schema::getIndexListing('piles');
+
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes, $newIndexes): void {
+            foreach ($oldIndexes as $index) {
+                if (in_array($index, $existingIndexes, true)) {
+                    $table->dropUnique($index);
+                }
+            }
+
+            if (! in_array($newIndexes[0], $existingIndexes, true)) {
+                $table->unique(['warehouse_id', 'active_number'], $newIndexes[0]);
+            }
+
+            if (! in_array($newIndexes[1], $existingIndexes, true)) {
+                $table->unique(['warehouse_id', 'number', 'cycle_number'], $newIndexes[1]);
+            }
         });
     }
 

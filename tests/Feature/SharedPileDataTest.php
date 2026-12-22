@@ -4,13 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\AmrRecord;
 use App\Models\Branch;
+use App\Models\Milling;
 use App\Models\Pile;
 use App\Models\PmrRecord;
 use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class SharedPileDataTest extends TestCase
@@ -402,5 +405,53 @@ class SharedPileDataTest extends TestCase
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+    }
+
+    public function test_pile_cycle_migration_can_resume_when_its_schema_changes_already_exist(): void
+    {
+        $branch = Branch::create(['name' => 'Cycle Migration Branch']);
+        $warehouse = Warehouse::create([
+            'name' => 'Cycle Migration Warehouse',
+            'branch_id' => $branch->id,
+        ]);
+        $pile = Pile::create([
+            'branch_id' => $branch->id,
+            'warehouse_id' => $warehouse->id,
+            'pile_number' => 'CYCLE-RESUME',
+            'number' => 'CYCLE-RESUME',
+            'gmr_status' => 'approved',
+        ]);
+        Milling::create([
+            'branch_id' => $branch->id,
+            'pile_id' => $pile->id,
+            'miller' => 'Migration Test Mill',
+            'reference_number' => 'MIGRATION-RESUME',
+            'status' => 'completed',
+            'assigned_at' => now(),
+            'completed_at' => now(),
+        ]);
+
+        // Simulate a deployment that created some columns before failing and
+        // never recorded the migration as complete.
+        Schema::table('piles', function (Blueprint $table): void {
+            $table->dropUnique('piles_warehouse_active_number_unique');
+            $table->dropColumn('active_number');
+        });
+
+        $migration = require database_path('migrations/2026_12_22_000001_add_pile_cycle_lifecycle.php');
+        $migration->up();
+        $migration->up();
+
+        $invalidationMigration = require database_path('migrations/2026_12_22_000002_add_gmr_invalidation_details_to_piles.php');
+        $invalidationMigration->up();
+        $invalidationMigration->up();
+
+        $pile->refresh();
+        $this->assertSame(1, (int) $pile->cycle_number);
+        $this->assertNull($pile->active_number);
+        $this->assertNotNull($pile->archived_at);
+        $this->assertTrue(Schema::hasIndex('piles', 'piles_warehouse_active_number_unique', 'unique'));
+        $this->assertTrue(Schema::hasIndex('piles', 'piles_warehouse_number_cycle_unique', 'unique'));
+        $this->assertTrue(Schema::hasForeignKey('piles', ['gmr_voided_by']));
     }
 }
