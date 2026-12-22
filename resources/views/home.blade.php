@@ -65,7 +65,7 @@
                 <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-base-200 font-mono text-sm font-semibold">{{ $loop->iteration }}</span>
                 <span class="min-w-0 flex-1">
                     <span class="block truncate text-sm font-semibold">{{ $row['warehouse'] }}</span>
-                    <span class="mt-0.5 block truncate text-xs text-base-content/70">{{ $row['branch'] }} · Pile {{ $row['pile'] }} · Cycle {{ $row['cycle_number'] ?? 1 }}</span>
+                    <span class="mt-0.5 block truncate text-xs text-base-content/70">{{ $row['branch'] }} · Pile {{ $row['pile'] }} · Cycle {{ $row['cycle_number'] ?? 1 }} @if($row['is_gmr_voided'] ?? false) · <span class="font-semibold text-error">GMR INVALID</span> @endif</span>
                 </span>
                 <span class="shrink-0 text-end">
                     <span class="block text-[10px] font-semibold uppercase text-base-content/60">GMR</span>
@@ -185,7 +185,7 @@
                             @if ($trialNumber === 1)
                                 <td rowspan="3" class="w-12 align-middle border border-base-content/30 font-mono">{{ $loop->iteration }}</td>
                                 <td rowspan="3" class="w-44 max-w-44 align-middle border border-base-content/30 whitespace-normal break-words text-start font-medium">{{ $row['warehouse'] }}</td>
-                                <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $row['cycle_number'] ?? 1 }}</span></td>
+                                <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $row['cycle_number'] ?? 1 }}</span>@if($row['is_gmr_voided'] ?? false) <span class="badge badge-soft badge-error mt-1">GMR Invalid</span> @endif</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30">{{ $row['variety'] ?? '—' }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30 font-mono">{{ $row['purity'] !== null ? number_format((float) $row['purity'], 2).'%' : '—' }}</td>
                                 <td rowspan="3" class="w-28 max-w-28 align-middle border border-base-content/30 whitespace-nowrap text-end font-mono">{{ $row['volume_bags'] !== null ? number_format((float) $row['volume_bags'], 3) : '—' }}</td>

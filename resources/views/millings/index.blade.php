@@ -84,6 +84,40 @@
     </div>
 </form>
 
+@can('void-approved-gmr')
+    <section class="card mb-5 border border-warning/30 bg-warning/5 p-4 text-black shadow-sm">
+        <h2 class="text-sm font-semibold uppercase">Mark an Approved GMR Invalid</h2>
+        <p class="mt-1 text-xs text-base-content/70">
+            This preserves the approval, test data, and milling history. Cancel or complete active milling before invalidating its GMR.
+        </p>
+        @if ($voidablePiles->isEmpty())
+            <p class="mt-3 text-sm text-base-content/70">No approved GMR piles without active milling are available to invalidate.</p>
+        @else
+            <form method="POST" action="{{ route('millings.piles.invalidate-gmr') }}" data-invalidate-gmr-form data-confirm-form data-confirm-message="Mark this approved GMR invalid? The action will be audited and cannot be undone." class="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-[minmax(16rem,1fr)_minmax(20rem,2fr)_auto] lg:items-end">
+                @csrf
+                <label class="form-control">
+                    <span class="label-text mb-2 text-sm font-semibold text-black">Approved pile cycle *</span>
+                    <select name="pile_id" class="select select-bordered min-h-11 text-black" required data-invalidate-gmr-pile>
+                        <option value="">Select a pile</option>
+                        @foreach ($voidablePiles as $voidablePile)
+                            <option value="{{ $voidablePile->id }}" @selected((string) old('pile_id') === (string) $voidablePile->id)>
+                                Pile {{ $voidablePile->pile_number ?? $voidablePile->number }} · Cycle {{ $voidablePile->cycle_number }} · {{ $voidablePile->warehouse?->name ?? 'No warehouse' }} ({{ $voidablePile->branch?->name ?? 'No branch' }})
+                            </option>
+                        @endforeach
+                    </select>
+                    @error('pile_id') <span class="mt-1 text-xs text-error">{{ $message }}</span> @enderror
+                </label>
+                <label class="form-control">
+                    <span class="label-text mb-2 text-sm font-semibold text-black">Reason for invalidation *</span>
+                    <textarea name="reason" rows="2" minlength="10" maxlength="2000" class="textarea textarea-bordered w-full text-black" required>{{ old('reason') }}</textarea>
+                    @error('reason') <span class="mt-1 text-xs text-error">{{ $message }}</span> @enderror
+                </label>
+                <button type="submit" class="btn btn-warning min-h-11">Mark GMR Invalid</button>
+            </form>
+        @endif
+    </section>
+@endcan
+
 @if ($millings->isEmpty())
     <div class="card border border-dashed border-base-content/20 bg-base-100 p-10 text-center text-black shadow-sm">
         <h2 class="font-semibold">No rice-milling assignments found.</h2>
@@ -120,7 +154,7 @@
                         <tr class="border-b border-base-content/10 hover:bg-base-200/30">
                             <td class="font-medium font-mono text-xs">{{ $milling->reference_number ?? '—' }}</td>
                             <td>{{ $milling->branch?->name ?? '—' }}</td>
-                            <td class="font-semibold">{{ $milling->pile?->pile_number ?? ($milling->pile?->number ?? '—') }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $milling->pile?->cycle_number ?? 1 }}</span></td>
+                            <td class="font-semibold">{{ $milling->pile?->pile_number ?? ($milling->pile?->number ?? '—') }}<span class="block text-[10px] font-normal text-base-content/60">Cycle {{ $milling->pile?->cycle_number ?? 1 }}</span>@if($milling->pile?->isGmrVoided()) <span class="badge badge-soft badge-error mt-1">GMR Invalid</span> @endif</td>
                             <td class="text-sm">{{ $milling->pile?->warehouse?->name ?? '—' }}</td>
                             <td>{{ $milling->miller ?? '—' }}</td>
                             <td class="text-end font-mono">{{ $milling->target_volume_kg !== null ? number_format((float) $milling->target_volume_kg, 3) : 'N/A' }}</td>

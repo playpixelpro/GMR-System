@@ -396,6 +396,7 @@ Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function 
         Route::post('/millings', [MillingController::class, 'store'])->name('millings.store')->middleware('can:manage-millings');
         Route::get('/millings/{milling}', [MillingController::class, 'show'])->name('millings.show')->middleware('can:view-milling,milling');
         Route::patch('/millings/{milling}', [MillingController::class, 'update'])->name('millings.update')->middleware('can:manage-millings');
+        Route::post('/millings/piles/invalidate-gmr', [MillingController::class, 'invalidateApprovedGmr'])->name('millings.piles.invalidate-gmr')->middleware('can:void-approved-gmr');
         Route::post('/millings/{milling}/progress', [MillingController::class, 'storeProgress'])->name('millings.progress.store')->middleware('can:record-milling-progress,milling');
         Route::delete('/millings/progress/{progress}', [MillingController::class, 'destroyProgress'])->name('millings.progress.destroy')->middleware('can:manage-millings');
     });

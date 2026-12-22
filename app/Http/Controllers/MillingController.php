@@ -8,6 +8,7 @@ use App\Models\Miller;
 use App\Models\Milling;
 use App\Models\MillingProgress;
 use App\Models\Pile;
+use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\PileCycleService;
 use Illuminate\Http\RedirectResponse;
@@ -45,7 +46,7 @@ class MillingController extends Controller
         $dateTo = $request->input('date_to') ?: $request->input('to') ?: $request->input('date');
 
         $millings = Milling::query()
-            ->with(['branch:id,name', 'pile:id,pile_number,number,cycle_number,branch_id,warehouse_id,variety,quality,volume_kg', 'pile.warehouse:id,branch_id,name', 'assignedBy:id,name'])
+            ->with(['branch:id,name', 'pile:id,pile_number,number,cycle_number,branch_id,warehouse_id,variety,quality,volume_kg,gmr_voided_at,gmr_voided_by,gmr_void_reason', 'pile.warehouse:id,branch_id,name', 'assignedBy:id,name'])
             ->withSum('progress', 'palay_input_kg')
             ->withSum('progress', 'milled_rice_kg')
             ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
@@ -91,6 +92,18 @@ class MillingController extends Controller
         // Available approved-GMR piles for the Assign Milling modal.
         $availablePiles = $this->availablePiles($isStaff ? (int) $user->branch_id : null);
 
+        $voidablePiles = $user?->hasRole('ADMINISTRATOR')
+            ? Pile::query()
+                ->with(['branch:id,name', 'warehouse:id,branch_id,name'])
+                ->where('gmr_status', 'approved')
+                ->whereNull('gmr_voided_at')
+                ->whereDoesntHave('millings', fn ($q) => $q->whereIn('status', ['assigned', 'ongoing']))
+                ->orderBy('branch_id')
+                ->orderBy('warehouse_id')
+                ->orderBy('pile_number')
+                ->get()
+            : collect();
+
         // Warehouses for the Assign Milling modal, scoped like the branch list.
         $assignWarehouses = Warehouse::query()
             ->when($isStaff, fn ($q) => $q->where('branch_id', (int) $user->branch_id))
@@ -102,6 +115,7 @@ class MillingController extends Controller
             'branches' => $branches,
             'warehouses' => $warehouses,
             'availablePiles' => $availablePiles,
+            'voidablePiles' => $voidablePiles,
             'assignWarehouses' => $assignWarehouses,
             'filters' => [
                 'branch_id' => $branchId,
@@ -153,6 +167,7 @@ class MillingController extends Controller
             ->with(['branch:id,name', 'warehouse:id,branch_id,name', 'gmrApprovalPile:id,gmr,co_approved_gmr'])
             ->where('gmr_status', 'approved')
             ->whereNull('archived_at')
+            ->whereNull('gmr_voided_at')
             ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
             ->whereDoesntHave('millings', fn ($q) => $q->whereIn('status', ['assigned', 'ongoing']))
             ->orderBy('pile_number')
@@ -295,7 +310,8 @@ class MillingController extends Controller
     {
         $milling->load([
             'branch:id,name',
-            'pile:id,pile_number,number,cycle_number,branch_id,warehouse_id,variety,quality,volume_kg',
+            'pile:id,pile_number,number,cycle_number,branch_id,warehouse_id,variety,quality,volume_kg,gmr_voided_at,gmr_voided_by,gmr_void_reason',
+            'pile.gmrVoidedBy:id,name',
             'pile.warehouse:id,branch_id,name',
             'assignedBy:id,name',
             'progress' => fn ($q) => $q->orderByDesc('progress_date')->orderByDesc('id'),
@@ -338,6 +354,19 @@ class MillingController extends Controller
             if ($previousStatus === 'completed' && $validated['status'] !== 'completed') {
                 throw ValidationException::withMessages([
                     'status' => 'A completed milling is final and cannot be reopened or cancelled.',
+                ]);
+            }
+
+            if (in_array($validated['status'], ['assigned', 'ongoing'], true)
+                && (! $milling->pile?->canBeMilled() || $milling->pile?->isArchived())) {
+                throw ValidationException::withMessages([
+                    'status' => 'A milling for an invalid or archived GMR cycle cannot be reopened.',
+                ]);
+            }
+
+            if ($milling->pile?->isGmrVoided() && $validated['status'] !== $previousStatus) {
+                throw ValidationException::withMessages([
+                    'status' => 'Milling status for an invalidated GMR cycle cannot be changed.',
                 ]);
             }
 
@@ -386,14 +415,43 @@ class MillingController extends Controller
             ->with('status', "Milling status updated to {$validated['status']}.");
     }
 
+    /** Mark an approved GMR invalid while retaining the full historical record. */
+    public function invalidateApprovedGmr(Request $request, PileCycleService $pileCycles): RedirectResponse
+    {
+        if (is_string($request->input('reason'))) {
+            $request->merge(['reason' => trim($request->input('reason'))]);
+        }
+
+        $validated = $request->validate([
+            'pile_id' => ['required', 'integer', 'exists:piles,id'],
+            'reason' => ['required', 'string', 'min:10', 'max:2000'],
+        ], [
+            'pile_id.required' => 'Select an approved pile cycle.',
+            'reason.required' => 'Enter why the approved GMR is invalid.',
+            'reason.min' => 'The invalidation reason must be at least 10 characters.',
+        ]);
+
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
+
+        $pile = Pile::query()->findOrFail($validated['pile_id']);
+        $pileCycles->invalidateApprovedGmr($pile, $actor, $validated['reason'], $request->ip());
+
+        return redirect()
+            ->route('millings.index')
+            ->with('status', 'The approved GMR was marked invalid. Its history was retained and the pile number can now be used for a corrected cycle.');
+    }
+
     /**
      * Log a milling accomplishment/progress entry for a pile.
      */
     public function storeProgress(Request $request, Milling $milling, PileCycleService $pileCycles): RedirectResponse
     {
-        if ($milling->status === 'completed' || $milling->pile?->isArchived()) {
+        if (! in_array($milling->status, ['assigned', 'ongoing'], true)
+            || $milling->pile?->isArchived()
+            || $milling->pile?->isGmrVoided()) {
             return back()->withInput()->withErrors([
-                'milling' => 'This milling cycle is completed and archived; its progress cannot be changed.',
+                'milling' => 'This milling cycle is closed or its GMR is invalid; its progress cannot be changed.',
             ]);
         }
 
@@ -422,9 +480,11 @@ class MillingController extends Controller
 
         DB::transaction(function () use ($milling, $validated, $palay, $milled, $recovery, $request, $pileCycles): void {
             $milling = Milling::query()->with('pile')->whereKey($milling->getKey())->lockForUpdate()->firstOrFail();
-            if ($milling->status === 'completed' || $milling->pile?->isArchived()) {
+            if (! in_array($milling->status, ['assigned', 'ongoing'], true)
+                || $milling->pile?->isArchived()
+                || $milling->pile?->isGmrVoided()) {
                 throw ValidationException::withMessages([
-                    'milling' => 'This milling cycle is completed and archived; its progress cannot be changed.',
+                    'milling' => 'This milling cycle is closed or its GMR is invalid; its progress cannot be changed.',
                 ]);
             }
 
@@ -494,17 +554,21 @@ class MillingController extends Controller
     {
         $milling = $progress->milling;
 
-        if ($milling?->status === 'completed' || $milling?->pile?->isArchived()) {
+        if ($milling?->status === 'completed'
+            || $milling?->pile?->isArchived()
+            || $milling?->pile?->isGmrVoided()) {
             return back()->withErrors([
-                'milling' => 'Progress for a completed and archived milling cycle cannot be deleted.',
+                'milling' => 'Progress for a completed or invalidated milling cycle cannot be deleted.',
             ]);
         }
 
         DB::transaction(function () use ($progress, $milling, $request): void {
             $lockedMilling = Milling::query()->with('pile')->whereKey($milling?->getKey())->lockForUpdate()->firstOrFail();
-            if ($lockedMilling->status === 'completed' || $lockedMilling->pile?->isArchived()) {
+            if ($lockedMilling->status === 'completed'
+                || $lockedMilling->pile?->isArchived()
+                || $lockedMilling->pile?->isGmrVoided()) {
                 throw ValidationException::withMessages([
-                    'milling' => 'Progress for a completed and archived milling cycle cannot be deleted.',
+                    'milling' => 'Progress for a completed or invalidated milling cycle cannot be deleted.',
                 ]);
             }
 

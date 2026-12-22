@@ -62,6 +62,7 @@ class Pile extends Model
             'volume_kg' => 'decimal:3',
             'test_milling_volume_kg' => 'decimal:3',
             'gmr_locked_at' => 'datetime',
+            'gmr_voided_at' => 'datetime',
             'archived_at' => 'datetime',
         ];
     }
@@ -79,7 +80,7 @@ class Pile extends Model
                 $pile->pile_number = $pile->number;
             }
 
-            if ($pile->archived_at === null && empty($pile->active_number)) {
+            if ($pile->archived_at === null && $pile->gmr_voided_at === null && empty($pile->active_number)) {
                 $pile->active_number = $pile->number;
             }
 
@@ -124,6 +125,11 @@ class Pile extends Model
         return $this->belongsTo(GmrApprovalPile::class, 'gmr_approval_pile_id');
     }
 
+    public function gmrVoidedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'gmr_voided_by');
+    }
+
     public function millings(): HasMany
     {
         return $this->hasMany(Milling::class);
@@ -150,7 +156,12 @@ class Pile extends Model
 
     public function isGmrApproved(): bool
     {
-        return $this->gmr_status === 'approved';
+        return $this->gmr_status === 'approved' && ! $this->isGmrVoided();
+    }
+
+    public function isGmrVoided(): bool
+    {
+        return $this->gmr_voided_at !== null;
     }
 
     public function isGmrSubmitted(): bool
@@ -163,7 +174,7 @@ class Pile extends Model
      */
     public function canBeMilled(): bool
     {
-        return $this->isGmrApproved();
+        return $this->isGmrApproved() && ! $this->isArchived();
     }
 
     /**

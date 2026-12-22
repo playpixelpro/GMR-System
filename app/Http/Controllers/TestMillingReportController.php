@@ -132,14 +132,16 @@ class TestMillingReportController extends Controller
             $report->location = $millerAddress;
         }
 
-        return view('reports.test-milling.form', compact('formType', 'pile', 'records', 'report', 'conductNumbers', 'conductNumber', 'conductOptions'));
+        $isReadOnly = $pile->isArchived() || $pile->isGmrVoided();
+
+        return view('reports.test-milling.form', compact('formType', 'pile', 'records', 'report', 'conductNumbers', 'conductNumber', 'conductOptions', 'isReadOnly'));
     }
 
     public function save(Request $request, string $formType, Pile $pile): Response
     {
         $formType = $this->validatedFormType($formType);
         $this->authorizePile($request, $pile);
-        abort_if($pile->isArchived(), 403, 'A completed and archived pile cycle is read-only.');
+        abort_if($pile->isArchived() || $pile->isGmrVoided(), 403, 'A completed or invalidated pile cycle is read-only.');
         if ($this->isBelowMinimumReportVolume($pile)) {
             return redirect()->route('test-milling-reports.index', ['form_type' => $formType])
                 ->with('status', self::MINIMUM_REPORT_VOLUME_MESSAGE);

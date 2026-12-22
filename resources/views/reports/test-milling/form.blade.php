@@ -6,10 +6,16 @@
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
     <div>
         <h1 class="text-xl font-semibold">Annex 7 — Test Milling Report</h1>
-        <p class="text-sm text-base-content/60">{{ strtoupper($formType) }} · {{ $pile->warehouse?->name }} · Pile {{ $pile->pile_number ?? $pile->number }}</p>
+        <p class="text-sm text-base-content/60">{{ strtoupper($formType) }} · {{ $pile->warehouse?->name }} · Pile {{ $pile->pile_number ?? $pile->number }} · Cycle {{ $pile->cycle_number ?? 1 }}</p>
     </div>
     <a href="{{ route('test-milling-reports.index', request()->query()) }}" class="btn btn-outline btn-sm">Back to list</a>
 </div>
+
+@if ($isReadOnly)
+    <div class="alert alert-warning mb-4">
+        <span>This pile cycle is {{ $pile->isGmrVoided() ? 'marked invalid' : 'archived after milling' }}. Its report details are read-only; historical reports remain available.</span>
+    </div>
+@endif
 
 @can('manage-test-milling-reports')
 <div class="alert alert-info mb-4 text-sm">Fill in the missing mill, timing, by-product, hull, and signatory information. Palay input, variety, rice output, and trial numbers come from the selected {{ strtoupper($formType) }} trials.</div>
@@ -36,7 +42,7 @@
 <form method="POST" action="{{ route('test-milling-reports.save', [$formType, $pile]) }}" class="space-y-4">
     @csrf
     <input type="hidden" name="conduct_number" value="{{ $conductNumber }}">
-    <fieldset @cannot('manage-test-milling-reports') disabled @endcannot class="space-y-4">
+    <fieldset @if ($isReadOnly || ! auth()->user()?->can('manage-test-milling-reports')) disabled @endif class="space-y-4">
     <section class="card border border-base-content/10 bg-base-100 p-4 shadow-sm">
         <h2 class="mb-4 font-semibold">Report Details</h2>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

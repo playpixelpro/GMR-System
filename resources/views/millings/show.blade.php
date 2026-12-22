@@ -92,6 +92,16 @@
             <div><span class="text-base-content/60">Quality:</span> {{ ! empty($milling->pile->quality) ? strtoupper($milling->pile->quality) : 'GQA' }}</div>
             <div><span class="text-base-content/60">Warehouse:</span> {{ $milling->pile->warehouse?->name ?? '—' }}</div>
         </div>
+        @if ($milling->pile->isGmrVoided())
+            <div class="mt-3 rounded-lg border border-error/30 bg-error/5 p-3 text-sm">
+                <p class="font-semibold text-error">GMR INVALID</p>
+                <p class="mt-1">{{ $milling->pile->gmr_void_reason }}</p>
+                <p class="mt-1 text-xs text-base-content/60">
+                    Marked by {{ $milling->pile->gmrVoidedBy?->name ?? 'Former administrator' }}
+                    @if ($milling->pile->gmr_voided_at) · {{ $milling->pile->gmr_voided_at->format('M j, Y g:i A') }} @endif
+                </p>
+            </div>
+        @endif
     </div>
 @endif
 
