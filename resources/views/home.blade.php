@@ -63,6 +63,7 @@
         <table class="table table-sm table-fixed min-w-[90rem] border-collapse text-xs">
             <thead>
                 <tr class="bg-base-200/60 text-center font-semibold uppercase text-base-content">
+                    <th class="w-12 border border-base-content/40">No.</th>
                     <th class="w-44 max-w-44 border border-base-content/40">Warehouse</th>
                     <th class="border border-base-content/40">Pile No.</th>
                     <th class="border border-base-content/40">Variety</th>
@@ -83,6 +84,7 @@
                     @for ($trialNumber = 1; $trialNumber <= 3; $trialNumber++)
                         <tr class="text-center hover:bg-base-200/30">
                             @if ($trialNumber === 1)
+                                <td rowspan="3" class="w-12 align-middle border border-base-content/30 font-mono">{{ $loop->iteration }}</td>
                                 <td rowspan="3" class="w-44 max-w-44 align-middle border border-base-content/30 whitespace-normal break-words text-start font-medium">{{ $row['warehouse'] }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30 font-semibold">{{ $row['pile'] }}</td>
                                 <td rowspan="3" class="align-middle border border-base-content/30">{{ $row['variety'] ?? '—' }}</td>
@@ -124,7 +126,7 @@
                     @endfor
                 @empty
                     <tr>
-                        <td colspan="13" class="border border-base-content/30 py-8 text-center text-sm">No records found for the selected filters.</td>
+                        <td colspan="14" class="border border-base-content/30 py-8 text-center text-sm">No records found for the selected filters.</td>
                     </tr>
                 @endforelse
             </tbody>
