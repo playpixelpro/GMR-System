@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\User;
+use App\Services\TurnstileService;
 use App\Support\AuthThrottle;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -29,13 +30,23 @@ class AuthController extends Controller
         ]);
     }
 
-    public function storeRegistration(Request $request): RedirectResponse
+    public function storeRegistration(Request $request, TurnstileService $turnstile): RedirectResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:191'],
             'email' => ['required', 'email', 'max:191', 'unique:users,email'],
             'branch_id' => ['required', 'exists:branches,id'],
         ]);
+
+        if (! $turnstile->verify(
+            $request->input('cf-turnstile-response'),
+            TurnstileService::ACTION_REGISTER,
+            $request->ip(),
+        )) {
+            return back()
+                ->withErrors(['cf-turnstile-response' => TurnstileService::FAILURE_MESSAGE])
+                ->withInput($request->only(['name', 'email', 'branch_id']));
+        }
 
         $expiresAt = now()->addHours(8);
 
@@ -63,7 +74,7 @@ class AuthController extends Controller
         return view('auth.register-confirmation');
     }
 
-    public function store(Request $request, AuthThrottle $throttle): RedirectResponse
+    public function store(Request $request, AuthThrottle $throttle, TurnstileService $turnstile): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
@@ -74,6 +85,18 @@ class AuthController extends Controller
             return back()
                 ->withErrors([
                     'email' => $this->blockedMessage($blockedUntil),
+                ])
+                ->onlyInput('email');
+        }
+
+        if (! $turnstile->verify(
+            $request->input('cf-turnstile-response'),
+            TurnstileService::ACTION_LOGIN,
+            $request->ip(),
+        )) {
+            return back()
+                ->withErrors([
+                    'cf-turnstile-response' => TurnstileService::FAILURE_MESSAGE,
                 ])
                 ->onlyInput('email');
         }
@@ -178,7 +201,7 @@ class AuthController extends Controller
         return view('auth.forgot-password');
     }
 
-    public function sendReset(Request $request, AuthThrottle $throttle): RedirectResponse
+    public function sendReset(Request $request, AuthThrottle $throttle, TurnstileService $turnstile): RedirectResponse
     {
         $validated = $request->validate(['email' => ['required', 'email']]);
 
@@ -186,6 +209,18 @@ class AuthController extends Controller
             return back()
                 ->withErrors([
                     'email' => $this->blockedMessage($blockedUntil),
+                ])
+                ->onlyInput('email');
+        }
+
+        if (! $turnstile->verify(
+            $request->input('cf-turnstile-response'),
+            TurnstileService::ACTION_FORGOT_PASSWORD,
+            $request->ip(),
+        )) {
+            return back()
+                ->withErrors([
+                    'cf-turnstile-response' => TurnstileService::FAILURE_MESSAGE,
                 ])
                 ->onlyInput('email');
         }

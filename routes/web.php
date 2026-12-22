@@ -148,6 +148,27 @@ Route::middleware('auth')->group(function (): void {
             SettingsController::class,
             'downloadActivityLogs',
         ])->name('settings.activity-logs.download');
+
+        Route::get('/settings/security', [
+            SettingsController::class,
+            'security',
+        ])->name('settings.security');
+        Route::put('/settings/security', [
+            SettingsController::class,
+            'updateSecurity',
+        ])->name('settings.security.update');
+        Route::put('/settings/security/backup', [
+            SettingsController::class,
+            'updateSecurityBackup',
+        ])->name('settings.security.backup.update');
+        Route::post('/settings/security/backup/test', [
+            SettingsController::class,
+            'testSecurityBackup',
+        ])->name('settings.security.backup.test');
+        Route::post('/settings/security/backup/run', [
+            SettingsController::class,
+            'runSecurityBackup',
+        ])->name('settings.security.backup.run');
     });
 
     // Admin-only data cleanup: delete test data, piles, then warehouses,

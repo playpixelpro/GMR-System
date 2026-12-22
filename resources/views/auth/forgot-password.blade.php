@@ -11,9 +11,13 @@
     @if (session('status'))
         <x-alert-box type="success" :message="session('status')" class="mt-4" dismissible />
     @endif
+    @if ($errors->any())
+        <x-alert-box type="error" :message="$errors->first()" class="mt-4" dismissible />
+    @endif
     <form method="POST" action="{{ route('password.email') }}" class="mt-6 space-y-4">
         @csrf
-        <label class="block">Registered email<input class="input mt-1 w-full" type="email" name="email" required></label>
+        <label class="block">Registered email<input class="input mt-1 w-full" type="email" name="email" value="{{ old('email') }}" required></label>
+        <x-turnstile-widget action="forgot_password" />
         <button class="btn btn-primary w-full" type="submit">Email reset link</button>
     </form>
 </div>

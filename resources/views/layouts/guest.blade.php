@@ -12,6 +12,7 @@
     @else
         <style>@import 'tailwindcss';</style>
     @endif
+    @stack('head')
 </head>
 <body class="flex min-h-dvh flex-col justify-between items-center bg-base-200 px-4 py-8 text-base-content antialiased">
     <div class="w-full flex-1 flex items-center justify-center">
