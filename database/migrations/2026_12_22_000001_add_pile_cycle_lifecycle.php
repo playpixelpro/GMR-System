@@ -75,10 +75,14 @@ return new class extends Migration
 
         $existingIndexes = Schema::getIndexListing('piles');
 
-        // Add replacement indexes first. MySQL may still use an old index to
-        // support the warehouse_id foreign key, so dropping it in the same
-        // ALTER statement can fail before MySQL sees the replacement index.
+        // Keep a dedicated leftmost-column index for the warehouse foreign key
+        // before removing the legacy composite unique index. Some MySQL
+        // installations keep the FK bound to that legacy index during a swap.
         Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $newIndexes): void {
+            if (! in_array('piles_warehouse_id_index', $existingIndexes, true)) {
+                $table->index('warehouse_id', 'piles_warehouse_id_index');
+            }
+
             if (! in_array($newIndexes[0], $existingIndexes, true)) {
                 $table->unique(['warehouse_id', 'active_number'], $newIndexes[0]);
             }
