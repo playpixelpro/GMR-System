@@ -65,22 +65,28 @@ return new class extends Migration
             ->update(['archived_at' => now(), 'active_number' => null]);
 
         $oldIndexes = [
-            'piles_warehouse_id_number_unique',
-            'piles_branch_warehouse_pile_unique',
+            'piles_warehouse_id_number_unique' => 'warehouse_id',
+            'piles_branch_warehouse_pile_unique' => 'branch_id',
         ];
         $newIndexes = [
             'piles_warehouse_active_number_unique',
             'piles_warehouse_number_cycle_unique',
         ];
 
-        $existingIndexes = Schema::getIndexListing('piles');
+        $existingIndexes = array_map('strtolower', Schema::getIndexListing('piles'));
+        $hasBranchIdColumn = Schema::hasColumn('piles', 'branch_id');
 
-        // Keep a dedicated leftmost-column index for the warehouse foreign key
-        // before removing the legacy composite unique index. Some MySQL
-        // installations keep the FK bound to that legacy index during a swap.
-        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $newIndexes): void {
+        // Keep dedicated leftmost-column indexes for both the warehouse_id and
+        // branch_id foreign keys before removing legacy composite unique indexes.
+        // Without a dedicated branch_id index, MySQL rejects dropping
+        // piles_branch_warehouse_pile_unique with error 1553.
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $newIndexes, $hasBranchIdColumn): void {
             if (! in_array('piles_warehouse_id_index', $existingIndexes, true)) {
                 $table->index('warehouse_id', 'piles_warehouse_id_index');
+            }
+
+            if ($hasBranchIdColumn && ! in_array('piles_branch_id_index', $existingIndexes, true)) {
+                $table->index('branch_id', 'piles_branch_id_index');
             }
 
             if (! in_array($newIndexes[0], $existingIndexes, true)) {
@@ -92,15 +98,63 @@ return new class extends Migration
             }
         });
 
-        $existingIndexes = Schema::getIndexListing('piles');
+        $existingIndexes = array_map('strtolower', Schema::getIndexListing('piles'));
+        $indexesToDrop = array_filter(
+            $oldIndexes,
+            fn (string $column, string $index): bool => in_array(strtolower($index), $existingIndexes, true),
+            ARRAY_FILTER_USE_BOTH,
+        );
 
-        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes): void {
-            foreach ($oldIndexes as $index) {
-                if (in_array($index, $existingIndexes, true)) {
-                    $table->dropUnique($index);
+        if ($indexesToDrop !== []) {
+            $driver = Schema::getConnection()->getDriverName();
+            $droppedForeignKeys = [];
+
+            // On MySQL/MariaDB, InnoDB may keep a foreign key bound to a legacy
+            // composite unique index even after a replacement single-column index
+            // is added. Temporarily dropping and restoring only the affected FK
+            // constraints frees the old index without touching any row data.
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
+                $protectedColumns = array_values(array_unique(array_values($indexesToDrop)));
+
+                foreach (Schema::getForeignKeys('piles') as $foreignKey) {
+                    $leadingColumn = $foreignKey['columns'][0] ?? null;
+
+                    if (! in_array($leadingColumn, $protectedColumns, true)) {
+                        continue;
+                    }
+
+                    Schema::table('piles', function (Blueprint $table) use ($foreignKey): void {
+                        $table->dropForeign($foreignKey['name']);
+                    });
+
+                    $droppedForeignKeys[] = $foreignKey;
                 }
             }
-        });
+
+            try {
+                foreach (array_keys($indexesToDrop) as $index) {
+                    Schema::table('piles', function (Blueprint $table) use ($index): void {
+                        $table->dropUnique($index);
+                    });
+                }
+            } finally {
+                foreach ($droppedForeignKeys as $foreignKey) {
+                    Schema::table('piles', function (Blueprint $table) use ($foreignKey): void {
+                        $foreign = $table->foreign($foreignKey['columns'], $foreignKey['name'])
+                            ->references($foreignKey['foreign_columns'])
+                            ->on($foreignKey['foreign_table']);
+
+                        if (! empty($foreignKey['on_update'])) {
+                            $foreign->onUpdate($foreignKey['on_update']);
+                        }
+
+                        if (! empty($foreignKey['on_delete'])) {
+                            $foreign->onDelete($foreignKey['on_delete']);
+                        }
+                    });
+                }
+            }
+        }
     }
 
     public function down(): void

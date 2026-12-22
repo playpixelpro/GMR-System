@@ -391,6 +391,7 @@ Route::middleware(['auth', 'password.changed', 'staff.branch'])->group(function 
 
     // Rice-milling progress monitoring
     Route::middleware('can:access-milling')->group(function (): void {
+        Route::redirect('/milling', '/millings');
         Route::get('/millings', [MillingController::class, 'index'])->name('millings.index');
         Route::get('/millings/create', [MillingController::class, 'create'])->name('millings.create')->middleware('can:manage-millings');
         Route::post('/millings', [MillingController::class, 'store'])->name('millings.store')->middleware('can:manage-millings');
