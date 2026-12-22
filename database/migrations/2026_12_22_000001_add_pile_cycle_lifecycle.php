@@ -75,19 +75,26 @@ return new class extends Migration
 
         $existingIndexes = Schema::getIndexListing('piles');
 
-        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes, $newIndexes): void {
-            foreach ($oldIndexes as $index) {
-                if (in_array($index, $existingIndexes, true)) {
-                    $table->dropUnique($index);
-                }
-            }
-
+        // Add replacement indexes first. MySQL may still use an old index to
+        // support the warehouse_id foreign key, so dropping it in the same
+        // ALTER statement can fail before MySQL sees the replacement index.
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $newIndexes): void {
             if (! in_array($newIndexes[0], $existingIndexes, true)) {
                 $table->unique(['warehouse_id', 'active_number'], $newIndexes[0]);
             }
 
             if (! in_array($newIndexes[1], $existingIndexes, true)) {
                 $table->unique(['warehouse_id', 'number', 'cycle_number'], $newIndexes[1]);
+            }
+        });
+
+        $existingIndexes = Schema::getIndexListing('piles');
+
+        Schema::table('piles', function (Blueprint $table) use ($existingIndexes, $oldIndexes): void {
+            foreach ($oldIndexes as $index) {
+                if (in_array($index, $existingIndexes, true)) {
+                    $table->dropUnique($index);
+                }
             }
         });
     }
