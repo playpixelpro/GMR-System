@@ -100,6 +100,13 @@ class GmrReportService
     public function mapPileToRow(Pile $pile): array
     {
         $gate = $this->gateService->evaluateGate($pile);
+        $volumeKg = $pile->volume_kg;
+        $volumeBeforeBags = $volumeKg !== null
+            ? round((float) $volumeKg / Pile::BAG_WEIGHT_KG, 3)
+            : null;
+        $volumeAfterBags = $volumeKg !== null && (float) $volumeKg < Pile::TEST_MILLING_REQUIRED_VOLUME_KG
+            ? $volumeBeforeBags
+            : Pile::calculateVolumeAfterTestMillingBags($volumeKg, $pile->test_milling_volume_kg);
 
         $amr = $gate['can_compute'] ? $gate['amr_rate'] : null;
         $pmr = $gate['can_compute'] ? $gate['pmr_rate'] : null;
@@ -119,13 +126,8 @@ class GmrReportService
             'warehouse' => $pile->warehouse?->name ?? '—',
             'pile' => $pile->pile_number ?? ($pile->number ?? '—'),
             'variety' => $pile->variety ?? '—',
-            'volume_before_test_milling_bags' => $pile->volume_kg !== null
-                    ? round((float) $pile->volume_kg / 50, 3)
-                    : null,
-            'volume_after_test_milling_bags' => Pile::calculateVolumeAfterTestMillingBags(
-                $pile->volume_kg,
-                $pile->test_milling_volume_kg,
-            ),
+            'volume_before_test_milling_bags' => $volumeBeforeBags,
+            'volume_after_test_milling_bags' => $volumeAfterBags,
             'quality' => ! empty($pile->quality)
                 ? strtoupper($pile->quality)
                 : 'GQA',

@@ -528,6 +528,33 @@ class GmrReportConfigurationTest extends TestCase
             ->assertDontSee('GMR(%)');
     }
 
+    public function test_print_report_keeps_the_before_volume_for_piles_under_1000_bags(): void
+    {
+        [, $warehouse] = $this->createHierarchy();
+        $pileIds = [];
+        foreach ([
+            'A' => [45000, null],
+            'B' => [49950, 49950],
+            'C' => [50000, 5000],
+        ] as $number => [$volume, $testMillingVolume]) {
+            $pileIds[] = Pile::create([
+                'warehouse_id' => $warehouse->id,
+                'number' => $number,
+                'volume_kg' => $volume,
+                'test_milling_volume_kg' => $testMillingVolume,
+            ])->id;
+        }
+
+        $response = $this->actingAs($this->rmecUser)
+            ->post(route('gmr.report.print'), ['selected_piles' => $pileIds]);
+
+        $response->assertOk();
+        $rows = $response->viewData('rows')->keyBy('pile');
+        $this->assertSame(900.0, $rows['A']['volume_after_test_milling_bags']);
+        $this->assertSame(999.0, $rows['B']['volume_after_test_milling_bags']);
+        $this->assertSame(900.0, $rows['C']['volume_after_test_milling_bags']);
+    }
+
     public function test_rmec_can_toggle_variety_column_and_customize_its_label(): void
     {
         [, $warehouse] = $this->createHierarchy();
