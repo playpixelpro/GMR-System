@@ -80,6 +80,17 @@ class ReportColumnSetting extends Model
     }
 
     /**
+     * @return list<string>
+     */
+    public static function forExport(string $type, mixed $selection): array
+    {
+        $allowed = static::defaultColumns($type);
+        $selected = is_string($selection) ? array_intersect($allowed, explode(',', $selection)) : [];
+
+        return array_values(array_diff($selected ?: static::forReport($type), ['actions']));
+    }
+
+    /**
      * Get all toggleable columns definition with labels and default states.
      *
      * @return array<string, array{label: string, category: string, description: string}>

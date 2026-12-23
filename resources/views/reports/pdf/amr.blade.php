@@ -112,31 +112,76 @@
         </div>
     </div>
 
+    @php
+        $showRemarks = ($filterGmrStatus ?? null) === 'Pending';
+        $columns = array_fill_keys($visibleColumns ?? array_diff(\App\Models\ReportColumnSetting::defaultColumns('amr'), ['actions']), true);
+        $columnCount = count($columns) + (int) $showRemarks;
+        $showTrials = isset($columns['trial']) || isset($columns['palay_input']) || isset($columns['rice_recovery']) || isset($columns['recovery_rate']);
+    @endphp
     <table>
         <thead>
             <tr>
-                <th style="width: 20px;">No.</th>
-                <th style="width: 55px;">Branch</th>
-                <th style="width: 65px;">Warehouse</th>
-                <th style="width: 38px;">Pile No.</th>
-                <th style="width: 55px;">Variety</th>
-                <th style="width: 35px;">Purity (%)</th>
-                <th style="width: 32px;">MC (%)</th>
-                <th style="width: 45px;">Quality</th>
-                <th style="width: 30px;">Aged (mos)</th>
-                <th style="width: 45px;">Volume (bags)</th>
-                <th style="width: 60px;">Rice Miller</th>
-                <th style="width: 32px;">Trial</th>
-                <th style="width: 45px;">Palay In (kg)</th>
-                <th style="width: 45px;">Rice Rec (kg)</th>
-                <th style="width: 40px;">Rec Rate (%)</th>
-                <th style="width: 40px;">Mean (%)</th>
-                <th style="width: 42px;">AMR (%)</th>
-                <th style="width: 55px;">Status</th>
+                @if (isset($columns['no']))
+                    <th style="width: 20px;">No.</th>
+                @endif
+                @if (isset($columns['branch']))
+                    <th style="width: 55px;">Branch</th>
+                @endif
+                @if (isset($columns['warehouse']))
+                    <th style="width: 65px;">Warehouse</th>
+                @endif
+                @if (isset($columns['pile_number']))
+                    <th style="width: 38px;">Pile No.</th>
+                @endif
+                @if (isset($columns['variety']))
+                    <th style="width: 55px;">Variety</th>
+                @endif
+                @if (isset($columns['purity']))
+                    <th style="width: 35px;">Purity (%)</th>
+                @endif
+                @if (isset($columns['mc']))
+                    <th style="width: 32px;">MC (%)</th>
+                @endif
+                @if (isset($columns['quality']))
+                    <th style="width: 45px;">Quality</th>
+                @endif
+                @if (isset($columns['aged_months']))
+                    <th style="width: 30px;">Aged (mos)</th>
+                @endif
+                @if (isset($columns['volume_bags']))
+                    <th style="width: 45px;">Volume (bags)</th>
+                @endif
+                @if (isset($columns['rice_miller']))
+                    <th style="width: 60px;">Rice Miller</th>
+                @endif
+                @if (isset($columns['trial']))
+                    <th style="width: 32px;">Trial</th>
+                @endif
+                @if (isset($columns['palay_input']))
+                    <th style="width: 45px;">Palay In (kg)</th>
+                @endif
+                @if (isset($columns['rice_recovery']))
+                    <th style="width: 45px;">Rice Rec (kg)</th>
+                @endif
+                @if (isset($columns['recovery_rate']))
+                    <th style="width: 40px;">Rec Rate (%)</th>
+                @endif
+                @if (isset($columns['mean']))
+                    <th style="width: 40px;">Mean (%)</th>
+                @endif
+                @if (isset($columns['amr_rate']))
+                    <th style="width: 42px;">AMR (%)</th>
+                @endif
+                @if (isset($columns['status']))
+                    <th style="width: 55px;">Status</th>
+                @endif
+                @if ($showRemarks)
+                    <th style="width: 115px;">Remarks</th>
+                @endif
             </tr>
         </thead>
         <tbody>
-            @forelse ($recordGroups as $group)
+            @forelse ($columnCount > 0 ? $recordGroups : [] as $group)
                 @php
                     $groupIndex = $loop->iteration;
                     $records = is_array($group) || $group instanceof \ArrayAccess ? $group['records'] : $group;
@@ -172,7 +217,10 @@
                     $isSingleRow = $isMri || ($records->isEmpty() && $isLowVolEligible);
                     $totalRows = $isSingleRow ? 1 : 3;
 
-                    if ($records->isEmpty()) {
+                    if ($showRemarks) {
+                        $statusBadge = 'badge-neutral';
+                        $statusText = 'Pending';
+                    } elseif ($records->isEmpty()) {
                         $statusBadge = 'badge-neutral';
                         $statusText = $isLowVolEligible ? 'Pending MRI' : 'Pending (0/3)';
                     } elseif (! $isMri && $records->count() < 3 && $amrRateValue === null) {
@@ -197,6 +245,7 @@
                         $statusBadge = 'badge-neutral';
                         $statusText = 'Incomplete';
                     }
+                    $totalRows = $showTrials ? $totalRows : 1;
                 @endphp
 
                 @for ($trial = 1; $trial <= $totalRows; $trial++)
@@ -206,48 +255,107 @@
                     @endphp
                     <tr class="{{ $isLastTrial ? 'group-separator' : '' }}">
                         @if ($trial === 1)
-                            <td rowspan="{{ $totalRows }}" class="text-center font-bold">{{ $groupIndex }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-left">{{ $branchName }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-left font-bold">{{ $warehouseName }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-center font-bold">{{ $pileNumber }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-left">{{ $variety }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-right">{{ $purity !== null ? number_format((float) $purity, 2) : '—' }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-right">{{ $mc !== null ? number_format((float) $mc, 1) : '—' }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-center">{{ strtoupper(str_replace('_', ' ', $quality ?: '—')) }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-center">{{ $agedMonths }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-right font-bold">{{ number_format((float) $volumeKg / 50, 3) }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-left">{{ $riceMillers }}</td>
+                            @if (isset($columns['no']))
+                                <td rowspan="{{ $totalRows }}" class="text-center font-bold">{{ $groupIndex }}</td>
+                            @endif
+                            @if (isset($columns['branch']))
+                                <td rowspan="{{ $totalRows }}" class="text-left">{{ $branchName }}</td>
+                            @endif
+                            @if (isset($columns['warehouse']))
+                                <td rowspan="{{ $totalRows }}" class="text-left font-bold">{{ $warehouseName }}</td>
+                            @endif
+                            @if (isset($columns['pile_number']))
+                                <td rowspan="{{ $totalRows }}" class="text-center font-bold">{{ $pileNumber }}</td>
+                            @endif
+                            @if (isset($columns['variety']))
+                                <td rowspan="{{ $totalRows }}" class="text-left">{{ $variety }}</td>
+                            @endif
+                            @if (isset($columns['purity']))
+                                <td rowspan="{{ $totalRows }}" class="text-right">{{ $purity !== null ? number_format((float) $purity, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['mc']))
+                                <td rowspan="{{ $totalRows }}" class="text-right">{{ $mc !== null ? number_format((float) $mc, 1) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['quality']))
+                                <td rowspan="{{ $totalRows }}" class="text-center">{{ strtoupper(str_replace('_', ' ', $quality ?: '—')) }}</td>
+                            @endif
+                            @if (isset($columns['aged_months']))
+                                <td rowspan="{{ $totalRows }}" class="text-center">{{ $agedMonths }}</td>
+                            @endif
+                            @if (isset($columns['volume_bags']))
+                                <td rowspan="{{ $totalRows }}" class="text-right font-bold">{{ number_format((float) $volumeKg / 50, 3) }}</td>
+                            @endif
+                            @if (isset($columns['rice_miller']))
+                                <td rowspan="{{ $totalRows }}" class="text-left">{{ $riceMillers }}</td>
+                            @endif
                         @endif
 
                         @if ($isMri)
-                            <td class="text-center font-bold text-primary">C.3.10 (MRI)</td>
-                            <td class="text-center" style="color: #6b7280; font-style: italic;">Exempt</td>
-                            <td class="text-center" style="color: #6b7280; font-style: italic;">Exempt</td>
-                            <td class="text-right font-bold text-primary">{{ $record && $record->milling_recovery !== null ? number_format((float) $record->milling_recovery, 2) : '—' }}</td>
+                            @if (isset($columns['trial']))
+                                <td class="text-center font-bold text-primary">C.3.10 (MRI)</td>
+                            @endif
+                            @if (isset($columns['palay_input']))
+                                <td class="text-center" style="color: #6b7280; font-style: italic;">Exempt</td>
+                            @endif
+                            @if (isset($columns['rice_recovery']))
+                                <td class="text-center" style="color: #6b7280; font-style: italic;">Exempt</td>
+                            @endif
+                            @if (isset($columns['recovery_rate']))
+                                <td class="text-right font-bold text-primary">{{ $record && $record->milling_recovery !== null ? number_format((float) $record->milling_recovery, 2) : '—' }}</td>
+                            @endif
                         @elseif ($isSingleRow && $records->isEmpty())
-                            <td class="text-center">Exempt / MRI</td>
-                            <td class="text-center">—</td>
-                            <td class="text-center">—</td>
-                            <td class="text-center">—</td>
+                            @if (isset($columns['trial']))
+                                <td class="text-center">Exempt / MRI</td>
+                            @endif
+                            @if (isset($columns['palay_input']))
+                                <td class="text-center">—</td>
+                            @endif
+                            @if (isset($columns['rice_recovery']))
+                                <td class="text-center">—</td>
+                            @endif
+                            @if (isset($columns['recovery_rate']))
+                                <td class="text-center">—</td>
+                            @endif
                         @else
-                            <td class="text-center">Trial {{ $trial }}</td>
-                            <td class="text-right">{{ $record && $record->palay_input_kg !== null ? number_format((float) $record->palay_input_kg, 2) : '—' }}</td>
-                            <td class="text-right">{{ $record && $record->rice_recovery_kg !== null ? number_format((float) $record->rice_recovery_kg, 2) : '—' }}</td>
-                            <td class="text-right font-bold text-primary">{{ $record && $record->milling_recovery_percentage > 0 ? number_format($record->milling_recovery_percentage, 2) : '—' }}</td>
+                            @if (isset($columns['trial']))
+                                <td class="text-center">Trial {{ $trial }}</td>
+                            @endif
+                            @if (isset($columns['palay_input']))
+                                <td class="text-right">{{ $record && $record->palay_input_kg !== null ? number_format((float) $record->palay_input_kg, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['rice_recovery']))
+                                <td class="text-right">{{ $record && $record->rice_recovery_kg !== null ? number_format((float) $record->rice_recovery_kg, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['recovery_rate']))
+                                <td class="text-right font-bold text-primary">{{ $record && $record->milling_recovery_percentage > 0 ? number_format($record->milling_recovery_percentage, 2) : '—' }}</td>
+                            @endif
                         @endif
 
                         @if ($trial === 1)
-                            <td rowspan="{{ $totalRows }}" class="text-right font-bold">{{ $isMri && $amrRateValue !== null ? number_format((float) $amrRateValue, 2) : ($mean !== null ? number_format($mean, 2) : '—') }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-right font-bold text-primary">{{ $amrRateValue !== null ? number_format((float) $amrRateValue, 2) : '—' }}</td>
-                            <td rowspan="{{ $totalRows }}" class="text-center">
-                                <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
-                            </td>
+                            @if (isset($columns['mean']))
+                                <td rowspan="{{ $totalRows }}" class="text-right font-bold">{{ $isMri && $amrRateValue !== null ? number_format((float) $amrRateValue, 2) : ($mean !== null ? number_format($mean, 2) : '—') }}</td>
+                            @endif
+                            @if (isset($columns['amr_rate']))
+                                <td rowspan="{{ $totalRows }}" class="text-right font-bold text-primary">{{ $amrRateValue !== null ? number_format((float) $amrRateValue, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['status']))
+                                <td rowspan="{{ $totalRows }}" class="text-center">
+                                    <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
+                                </td>
+                            @endif
+                            @if ($showRemarks)
+                                <td rowspan="{{ $totalRows }}" class="text-left">
+                                    @foreach (\App\Services\PendingMillingRemarks::forCalculation($calculation, $reestablishment['reasons'], $records->isEmpty() && $isLowVolEligible) as $remark)
+                                        <div>{{ $remark }}</div>
+                                    @endforeach
+                                </td>
+                            @endif
                         @endif
                     </tr>
                 @endfor
             @empty
                 <tr>
-                    <td colspan="18" class="text-center" style="padding: 20px;">No AMR records found matching the criteria.</td>
+                    <td colspan="{{ max(1, $columnCount) }}" class="text-center" style="padding: 20px;">{{ $columnCount > 0 ? 'No AMR records found matching the criteria.' : 'No exportable columns selected.' }}</td>
                 </tr>
             @endforelse
         </tbody>

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -88,6 +89,20 @@ class Pile extends Model
                 $pile->cycle_number = 1;
             }
         });
+    }
+
+    public function scopeWithPendingAmr(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query) => $query
+            ->where('amr_status', 'pending')
+            ->orWhere(fn (Builder $query) => $query->whereNull('amr_status')->doesntHave('amrRecords')));
+    }
+
+    public function scopeWithPendingPmr(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $query) => $query
+            ->where('pmr_status', 'pending')
+            ->orWhere(fn (Builder $query) => $query->whereNull('pmr_status')->doesntHave('pmrRecords')));
     }
 
     public function branch(): BelongsTo

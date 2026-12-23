@@ -45,51 +45,43 @@ class PmrExportService
      *
      * @param  Collection<int, mixed>  $recordGroups
      * @param  array{branch?: ?string, warehouse?: ?string, gmr_status?: ?string}  $filters
+     * @param  list<string>|null  $visibleColumns
      */
-    public function exportExcel(Collection $recordGroups, array $filters = []): StreamedResponse
+    public function exportExcel(Collection $recordGroups, array $filters = [], ?array $visibleColumns = null): StreamedResponse
     {
         $spreadsheet = (new Spreadsheet)->setValueBinder(new ReportValueBinder);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('PMR Report');
-
-        // Document header
-        $sheet->setCellValue('A1', 'NATIONAL FOOD AUTHORITY');
-        $sheet->setCellValue('A2', 'POTENTIAL MILLING RECOVERY (PMR) REPORT');
-
-        $filterText = 'Branch: '.($filters['branch'] ?? 'All Branches').' | Warehouse: '.($filters['warehouse'] ?? 'All Warehouses').' | GMR Status: '.($filters['gmr_status'] ?? 'Ongoing').' | Generated on: '.now()->format('Y-m-d H:i:s');
-        $sheet->setCellValue('A3', $filterText);
-
-        $sheet->mergeCells('A1:P1');
-        $sheet->mergeCells('A2:P2');
-        $sheet->mergeCells('A3:P3');
-
-        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->setColor(new Color('064E3B'));
-        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
-        $sheet->getStyle('A3')->getFont()->setSize(9)->setItalic(true)->setColor(new Color('4B5563'));
-
-        $sheet->getStyle('A1:A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $showRemarks = ($filters['gmr_status'] ?? null) === 'Pending';
+        $lastColumn = $showRemarks ? 'Q' : 'P';
+        $showTrials = $visibleColumns === null || array_intersect(['trial', 'recovery_rate'], $visibleColumns) !== [];
 
         // Table headers on row 5
         $headers = [
-            'A' => 'No.',
-            'B' => 'Branch',
-            'C' => 'Warehouse Name',
-            'D' => 'Pile Number',
-            'E' => 'Variety',
-            'F' => 'Purity (%)',
-            'G' => 'MC (%)',
-            'H' => 'Quality',
-            'I' => 'Aged (mos)',
-            'J' => 'Volume Before Test Milling (50kg bags)',
-            'K' => 'Volume After Test Milling (50kg bags)',
-            'L' => 'Trial',
-            'M' => 'Recovery Rate (%)',
-            'N' => 'Mean (%)',
-            'O' => 'PMR (%)',
-            'P' => 'Status',
+            'A' => ['no', 'No.'],
+            'B' => ['branch', 'Branch'],
+            'C' => ['warehouse', 'Warehouse Name'],
+            'D' => ['pile_number', 'Pile Number'],
+            'E' => ['variety', 'Variety'],
+            'F' => ['purity', 'Purity (%)'],
+            'G' => ['mc', 'MC (%)'],
+            'H' => ['quality', 'Quality'],
+            'I' => ['aged_months', 'Aged (mos)'],
+            'J' => ['volume_bags', 'Volume Before Test Milling (50kg bags)'],
+            'K' => ['volume_bags', 'Volume After Test Milling (50kg bags)'],
+            'L' => ['trial', 'Trial'],
+            'M' => ['recovery_rate', 'Recovery Rate (%)'],
+            'N' => ['mean', 'Mean (%)'],
+            'O' => ['pmr_rate', 'PMR (%)'],
+            'P' => ['status', 'Status'],
         ];
 
-        foreach ($headers as $col => $header) {
+        if ($showRemarks) {
+            $headers[$lastColumn] = [null, 'Remarks'];
+            $sheet->getColumnDimension($lastColumn)->setWidth(64);
+        }
+
+        foreach ($headers as $col => [, $header]) {
             $sheet->setCellValue($col.'5', $header);
         }
 
@@ -116,11 +108,15 @@ class PmrExportService
             ],
         ];
 
-        $sheet->getStyle('A5:P5')->applyFromArray($headerStyle);
+        $sheet->getStyle("A5:{$lastColumn}5")->applyFromArray($headerStyle);
         $sheet->getRowDimension(5)->setRowHeight(28);
 
         $row = 6;
         $pmrCalcService = app(PmrCalculationService::class);
+
+        if ($visibleColumns === [] && ! $showRemarks) {
+            $recordGroups = collect();
+        }
 
         foreach ($recordGroups as $index => $group) {
             $groupIndex = $index + 1;
@@ -155,7 +151,9 @@ class PmrExportService
 
             $reest = $pmrCalcService->evaluateReestablishment($pmrRateValue, $amrRateValue);
 
-            if ($records->isEmpty()) {
+            if ($showRemarks) {
+                $statusText = 'Pending';
+            } elseif ($records->isEmpty()) {
                 $statusText = 'Pending (0/3)';
             } elseif ($calculation->isHistoricalLegacy()) {
                 $statusText = 'Historical Legacy';
@@ -175,6 +173,7 @@ class PmrExportService
                 $statusText = 'Incomplete';
             }
 
+            $maxTrials = $showTrials ? $maxTrials : 1;
             $startRow = $row;
             $endRow = $row + ($maxTrials - 1);
 
@@ -202,6 +201,19 @@ class PmrExportService
             $sheet->setCellValue("O{$startRow}", $pmrRateValue !== null ? round($pmrRateValue, 2) : '—');
             $sheet->setCellValue("P{$startRow}", $statusText);
 
+            if ($showRemarks) {
+                $remarks = implode("\n", PendingMillingRemarks::forCalculation($calculation, $reest['reasons']));
+                $remarksCell = "{$lastColumn}{$startRow}";
+                if ($startRow !== $endRow) {
+                    $sheet->mergeCells("{$remarksCell}:{$lastColumn}{$endRow}");
+                }
+                $sheet->setCellValue($remarksCell, $remarks);
+                $sheet->getStyle($remarksCell)->getAlignment()->setWrapText(true);
+
+                $lines = substr_count(wordwrap($remarks, 52), "\n") + 1;
+                $sheet->getRowDimension($startRow)->setRowHeight(15 * max(1, $lines - ($endRow - $startRow)));
+            }
+
             // Per trial rows
             for ($trial = 1; $trial <= $maxTrials; $trial++) {
                 $currentRow = $startRow + ($trial - 1);
@@ -212,7 +224,7 @@ class PmrExportService
             }
 
             // Apply formatting for the group rows
-            $groupRange = "A{$startRow}:P{$endRow}";
+            $groupRange = "A{$startRow}:{$lastColumn}{$endRow}";
             $sheet->getStyle($groupRange)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
             $sheet->getStyle("A{$startRow}:A{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle("D{$startRow}:D{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -230,7 +242,7 @@ class PmrExportService
 
             // Borders for group
             $sheet->getStyle($groupRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('D1D5DB');
-            $sheet->getStyle("A{$endRow}:P{$endRow}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setRGB('064E3B');
+            $sheet->getStyle("A{$endRow}:{$lastColumn}{$endRow}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setRGB('064E3B');
 
             $row += $maxTrials;
         }
@@ -239,6 +251,41 @@ class PmrExportService
         foreach (range('A', 'P') as $columnID) {
             $sheet->getColumnDimension($columnID)->setAutoSize(true);
         }
+
+        if ($visibleColumns !== null) {
+            foreach (array_reverse($headers, preserve_keys: true) as $column => [$key]) {
+                if ($key !== null && ! in_array($key, $visibleColumns, true)) {
+                    $sheet->removeColumn($column);
+                }
+            }
+        }
+
+        if ($visibleColumns === [] && ! $showRemarks) {
+            $sheet->setCellValue('A5', 'No exportable columns selected.');
+        }
+
+        $lastColumn = $sheet->getHighestDataColumn(5);
+
+        // Document header
+        $sheet->setCellValue('A1', 'NATIONAL FOOD AUTHORITY');
+        $sheet->setCellValue('A2', 'POTENTIAL MILLING RECOVERY (PMR) REPORT');
+
+        $filterText = 'Branch: '.($filters['branch'] ?? 'All Branches').' | Warehouse: '.($filters['warehouse'] ?? 'All Warehouses').' | GMR Status: '.($filters['gmr_status'] ?? 'Ongoing').' | Generated on: '.now()->format('Y-m-d H:i:s');
+        $sheet->setCellValue('A3', $filterText);
+
+        if ($lastColumn !== 'A') {
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->mergeCells("A3:{$lastColumn}3");
+        }
+
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->setColor(new Color('064E3B'));
+        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
+        $sheet->getStyle('A3')->getFont()->setSize(9)->setItalic(true)->setColor(new Color('4B5563'));
+
+        $sheet->getStyle('A1:A3')->getAlignment()->setHorizontal(
+            $lastColumn === 'A' ? Alignment::HORIZONTAL_LEFT : Alignment::HORIZONTAL_CENTER,
+        );
 
         $sheet->freezePane('A6');
 
@@ -261,13 +308,15 @@ class PmrExportService
      *
      * @param  Collection<int, mixed>  $recordGroups
      * @param  array{branch?: ?string, warehouse?: ?string, gmr_status?: ?string}  $filters
+     * @param  list<string>|null  $visibleColumns
      */
-    public function exportPdf(Collection $recordGroups, array $filters = []): Response
+    public function exportPdf(Collection $recordGroups, array $filters = [], ?array $visibleColumns = null): Response
     {
         $pdf = Pdf::loadView('reports.pdf.pmr', [
             'recordGroups' => $recordGroups,
             'filterBranch' => $filters['branch'] ?? null,
             'filterWarehouse' => $filters['warehouse'] ?? null,
+            'visibleColumns' => $visibleColumns,
             'filterGmrStatus' => $filters['gmr_status'] ?? 'Ongoing',
             'generatedAt' => now()->format('F d, Y h:i A'),
         ]);

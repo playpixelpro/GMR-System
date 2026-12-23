@@ -38,7 +38,7 @@ class GmrSummaryController extends Controller
         }
 
         $isBranchRestricted = (bool) $user?->isBranchRestricted();
-        $filters = $this->filters($request);
+        $filters = $this->filters($request, includePending: true);
         $warehouses = Warehouse::query()
             ->when($filters['branch_id'], fn ($query, $branchId) => $query->where('branch_id', $branchId))
             ->orderBy('name')
@@ -164,6 +164,9 @@ class GmrSummaryController extends Controller
             )
             ->when($filters['gmr_filter'] !== 'all', function ($query) use ($filters): void {
                 match ($filters['gmr_filter']) {
+                    'pending' => $query->whereNull('gmr_status')->where(
+                        fn ($pending) => $pending->withPendingAmr()->orWhere(fn ($pmr) => $pmr->withPendingPmr()),
+                    ),
                     'submitted' => $query->where('gmr_status', 'submitted'),
                     'approved' => $query->where('gmr_status', 'approved'),
                     default => $query->whereNull('gmr_status'),
@@ -181,16 +184,20 @@ class GmrSummaryController extends Controller
     /**
      * @return array{branch_id: ?int, warehouse_id: ?int, gmr_filter: string}
      */
-    private function filters(Request $request): array
+    private function filters(Request $request, bool $includePending = false): array
     {
         $user = $request->user();
+        $gmrFilters = ['ongoing', 'submitted', 'approved', 'all'];
+        if ($includePending) {
+            $gmrFilters[] = 'pending';
+        }
 
         return [
             'branch_id' => $user?->isBranchRestricted()
                 ? (int) $user->branch_id
                 : ($request->integer('branch_id') ?: null),
             'warehouse_id' => $request->integer('warehouse_id') ?: null,
-            'gmr_filter' => in_array($request->input('gmr_filter'), ['ongoing', 'submitted', 'approved', 'all'], true)
+            'gmr_filter' => in_array($request->input('gmr_filter'), $gmrFilters, true)
                 ? $request->input('gmr_filter')
                 : 'ongoing',
         ];

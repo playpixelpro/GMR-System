@@ -57,6 +57,60 @@ class GmrSummaryDashboardTest extends TestCase
             ->assertSee('data-dashboard-open="dashboard-gmr-'.$pile->id.'"', false);
     }
 
+    public function test_pending_filter_uses_the_relevant_trial_status_within_the_users_branch(): void
+    {
+        $branch = Branch::create(['name' => 'Assigned Branch']);
+        $warehouse = Warehouse::create(['branch_id' => $branch->id, 'name' => 'Assigned Warehouse']);
+        $otherBranch = Branch::create(['name' => 'Other Branch']);
+        $otherWarehouse = Warehouse::create(['branch_id' => $otherBranch->id, 'name' => 'Other Warehouse']);
+        $this->user->update(['role' => 'STAFF', 'branch_id' => $branch->id]);
+
+        foreach ([
+            'ONLY-AMR-DUE' => ['pending', 'recommended', null],
+            'ONLY-PMR-DUE' => ['recommended', 'pending', null],
+            'NO-TRIALS-YET' => [null, null, null],
+            'RETEST-ONLY' => ['retest', 'recommended', null],
+            'READY-TO-SUBMIT' => ['recommended', 'recommended', null],
+            'ALREADY-SUBMITTED' => [null, null, 'submitted'],
+            'ALREADY-APPROVED' => [null, null, 'approved'],
+        ] as $number => [$amrStatus, $pmrStatus, $gmrStatus]) {
+            $this->createPile($warehouse, $number, 5000)->update([
+                'variety' => 'PD',
+                'amr_status' => $amrStatus,
+                'pmr_status' => $pmrStatus,
+                'gmr_status' => $gmrStatus,
+            ]);
+        }
+        $this->createPile($otherWarehouse, 'OUTSIDE-BRANCH', 5000)->update(['variety' => 'PD']);
+
+        foreach ([
+            'amr.index' => ['ONLY-AMR-DUE'],
+            'pmr.index' => ['ONLY-PMR-DUE'],
+            'home' => ['ONLY-AMR-DUE', 'ONLY-PMR-DUE'],
+        ] as $route => $expected) {
+            $response = $this->get(route($route, [
+                'branch_id' => $otherBranch->id,
+                'gmr_filter' => 'pending',
+            ]));
+
+            $response->assertOk()
+                ->assertSee('<option value="pending" selected>Pending</option>', false)
+                ->assertSee('NO-TRIALS-YET');
+
+            foreach ($expected as $number) {
+                $response->assertSee($number);
+            }
+            foreach (array_diff(['ONLY-AMR-DUE', 'ONLY-PMR-DUE'], $expected) as $number) {
+                $response->assertDontSee($number);
+            }
+            $response->assertDontSee('RETEST-ONLY')
+                ->assertDontSee('READY-TO-SUBMIT')
+                ->assertDontSee('ALREADY-SUBMITTED')
+                ->assertDontSee('ALREADY-APPROVED')
+                ->assertDontSee('OUTSIDE-BRANCH');
+        }
+    }
+
     public function test_summary_dashboard_computes_gmr_and_applies_filters(): void
     {
         $branch = Branch::create(['name' => 'Included Branch']);

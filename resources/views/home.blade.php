@@ -47,6 +47,7 @@
             <span class="label-text mb-1 text-xs font-semibold uppercase">GMR Status</span>
             <select name="gmr_filter" class="select select-bordered select-sm w-full" onchange="this.form.submit()">
                 <option value="ongoing" @selected($filters['gmr_filter'] === 'ongoing')>Ongoing</option>
+                <option value="pending" @selected($filters['gmr_filter'] === 'pending')>Pending</option>
                 <option value="submitted" @selected($filters['gmr_filter'] === 'submitted')>Submitted to CO</option>
                 <option value="approved" @selected($filters['gmr_filter'] === 'approved')>Approved by CO</option>
                 <option value="all" @selected($filters['gmr_filter'] === 'all')>All</option>
