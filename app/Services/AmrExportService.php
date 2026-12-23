@@ -45,54 +45,46 @@ class AmrExportService
      *
      * @param  Collection<int, mixed>  $recordGroups
      * @param  array{branch?: ?string, warehouse?: ?string, gmr_status?: ?string}  $filters
+     * @param  list<string>|null  $visibleColumns
      */
-    public function exportExcel(Collection $recordGroups, array $filters = []): StreamedResponse
+    public function exportExcel(Collection $recordGroups, array $filters = [], ?array $visibleColumns = null): StreamedResponse
     {
         $spreadsheet = (new Spreadsheet)->setValueBinder(new ReportValueBinder);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('AMR Report');
-
-        // Document header
-        $sheet->setCellValue('A1', 'NATIONAL FOOD AUTHORITY');
-        $sheet->setCellValue('A2', 'ACTUAL MILLING RECOVERY (AMR) REPORT');
-
-        $filterText = 'Branch: '.($filters['branch'] ?? 'All Branches').' | Warehouse: '.($filters['warehouse'] ?? 'All Warehouses').' | GMR Status: '.($filters['gmr_status'] ?? 'Ongoing').' | Generated on: '.now()->format('Y-m-d H:i:s');
-        $sheet->setCellValue('A3', $filterText);
-
-        $sheet->mergeCells('A1:S1');
-        $sheet->mergeCells('A2:S2');
-        $sheet->mergeCells('A3:S3');
-
-        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->setColor(new Color('064E3B'));
-        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
-        $sheet->getStyle('A3')->getFont()->setSize(9)->setItalic(true)->setColor(new Color('4B5563'));
-
-        $sheet->getStyle('A1:A3')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $showRemarks = ($filters['gmr_status'] ?? null) === 'Pending';
+        $lastColumn = $showRemarks ? 'T' : 'S';
+        $showTrials = $visibleColumns === null || array_intersect(['trial', 'palay_input', 'rice_recovery', 'recovery_rate'], $visibleColumns) !== [];
 
         // Table headers on row 5
         $headers = [
-            'A' => 'No.',
-            'B' => 'Branch',
-            'C' => 'Warehouse',
-            'D' => 'Pile No.',
-            'E' => 'Variety',
-            'F' => 'Purity (%)',
-            'G' => 'MC (%)',
-            'H' => 'Quality',
-            'I' => 'Aged (mos)',
-            'J' => 'Volume Before Test Milling (50kg bags)',
-            'K' => 'Volume After Test Milling (50kg bags)',
-            'L' => 'Rice Miller',
-            'M' => 'Trial',
-            'N' => 'Palay In (kg)',
-            'O' => 'Rice Rec (kg)',
-            'P' => 'Rec Rate (%)',
-            'Q' => 'Mean (%)',
-            'R' => 'AMR (%)',
-            'S' => 'Status',
+            'A' => ['no', 'No.'],
+            'B' => ['branch', 'Branch'],
+            'C' => ['warehouse', 'Warehouse'],
+            'D' => ['pile_number', 'Pile No.'],
+            'E' => ['variety', 'Variety'],
+            'F' => ['purity', 'Purity (%)'],
+            'G' => ['mc', 'MC (%)'],
+            'H' => ['quality', 'Quality'],
+            'I' => ['aged_months', 'Aged (mos)'],
+            'J' => ['volume_bags', 'Volume Before Test Milling (50kg bags)'],
+            'K' => ['volume_bags', 'Volume After Test Milling (50kg bags)'],
+            'L' => ['rice_miller', 'Rice Miller'],
+            'M' => ['trial', 'Trial'],
+            'N' => ['palay_input', 'Palay In (kg)'],
+            'O' => ['rice_recovery', 'Rice Rec (kg)'],
+            'P' => ['recovery_rate', 'Rec Rate (%)'],
+            'Q' => ['mean', 'Mean (%)'],
+            'R' => ['amr_rate', 'AMR (%)'],
+            'S' => ['status', 'Status'],
         ];
 
-        foreach ($headers as $col => $header) {
+        if ($showRemarks) {
+            $headers[$lastColumn] = [null, 'Remarks'];
+            $sheet->getColumnDimension($lastColumn)->setWidth(64);
+        }
+
+        foreach ($headers as $col => [, $header]) {
             $sheet->setCellValue($col.'5', $header);
         }
 
@@ -119,12 +111,16 @@ class AmrExportService
             ],
         ];
 
-        $sheet->getStyle('A5:S5')->applyFromArray($headerStyle);
+        $sheet->getStyle("A5:{$lastColumn}5")->applyFromArray($headerStyle);
         $sheet->getRowDimension(5)->setRowHeight(28);
 
         $row = 6;
         $pmrCalcService = app(PmrCalculationService::class);
         $amrCalcService = app(AmrCalculationService::class);
+
+        if ($visibleColumns === [] && ! $showRemarks) {
+            $recordGroups = collect();
+        }
 
         foreach ($recordGroups as $index => $group) {
             $groupIndex = $index + 1;
@@ -168,7 +164,9 @@ class AmrExportService
             $isSingleRow = $isMri || ($records->isEmpty() && $isLowVolEligible);
             $numRows = $isSingleRow ? 1 : 3;
 
-            if ($records->isEmpty()) {
+            if ($showRemarks) {
+                $statusText = 'Pending';
+            } elseif ($records->isEmpty()) {
                 $statusText = $isLowVolEligible ? 'Pending MRI' : 'Pending (0/3)';
             } elseif (! $isMri && $records->count() < 3 && $amrRateValue === null) {
                 $statusText = $records->count().'/3 trials';
@@ -186,6 +184,7 @@ class AmrExportService
                 $statusText = 'Incomplete';
             }
 
+            $numRows = $showTrials ? $numRows : 1;
             $startRow = $row;
             $endRow = $row + ($numRows - 1);
 
@@ -214,6 +213,19 @@ class AmrExportService
             $sheet->setCellValue("R{$startRow}", $amrRateValue !== null ? round($amrRateValue, 2) : '—');
             $sheet->setCellValue("S{$startRow}", $statusText);
 
+            if ($showRemarks) {
+                $remarks = implode("\n", PendingMillingRemarks::forCalculation($calculation, $reestablishment['reasons'], $records->isEmpty() && $isLowVolEligible));
+                $remarksCell = "{$lastColumn}{$startRow}";
+                if ($startRow !== $endRow) {
+                    $sheet->mergeCells("{$remarksCell}:{$lastColumn}{$endRow}");
+                }
+                $sheet->setCellValue($remarksCell, $remarks);
+                $sheet->getStyle($remarksCell)->getAlignment()->setWrapText(true);
+
+                $lines = substr_count(wordwrap($remarks, 52), "\n") + 1;
+                $sheet->getRowDimension($startRow)->setRowHeight(15 * max(1, $lines - ($endRow - $startRow)));
+            }
+
             if ($isMri) {
                 $rec = $records->first();
                 $sheet->setCellValue("M{$startRow}", 'C.3.10 (MRI)');
@@ -239,7 +251,7 @@ class AmrExportService
             }
 
             // Apply formatting for the rows
-            $groupRange = "A{$startRow}:S{$endRow}";
+            $groupRange = "A{$startRow}:{$lastColumn}{$endRow}";
             $sheet->getStyle($groupRange)->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
             $sheet->getStyle("A{$startRow}:A{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle("D{$startRow}:D{$endRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
@@ -259,7 +271,7 @@ class AmrExportService
 
             // Borders for group
             $sheet->getStyle($groupRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)->getColor()->setRGB('D1D5DB');
-            $sheet->getStyle("A{$endRow}:S{$endRow}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setRGB('064E3B');
+            $sheet->getStyle("A{$endRow}:{$lastColumn}{$endRow}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_MEDIUM)->getColor()->setRGB('064E3B');
 
             $row += $numRows;
         }
@@ -268,6 +280,41 @@ class AmrExportService
         foreach (range('A', 'S') as $columnID) {
             $sheet->getColumnDimension($columnID)->setAutoSize(true);
         }
+
+        if ($visibleColumns !== null) {
+            foreach (array_reverse($headers, preserve_keys: true) as $column => [$key]) {
+                if ($key !== null && ! in_array($key, $visibleColumns, true)) {
+                    $sheet->removeColumn($column);
+                }
+            }
+        }
+
+        if ($visibleColumns === [] && ! $showRemarks) {
+            $sheet->setCellValue('A5', 'No exportable columns selected.');
+        }
+
+        $lastColumn = $sheet->getHighestDataColumn(5);
+
+        // Document header
+        $sheet->setCellValue('A1', 'NATIONAL FOOD AUTHORITY');
+        $sheet->setCellValue('A2', 'ACTUAL MILLING RECOVERY (AMR) REPORT');
+
+        $filterText = 'Branch: '.($filters['branch'] ?? 'All Branches').' | Warehouse: '.($filters['warehouse'] ?? 'All Warehouses').' | GMR Status: '.($filters['gmr_status'] ?? 'Ongoing').' | Generated on: '.now()->format('Y-m-d H:i:s');
+        $sheet->setCellValue('A3', $filterText);
+
+        if ($lastColumn !== 'A') {
+            $sheet->mergeCells("A1:{$lastColumn}1");
+            $sheet->mergeCells("A2:{$lastColumn}2");
+            $sheet->mergeCells("A3:{$lastColumn}3");
+        }
+
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->setColor(new Color('064E3B'));
+        $sheet->getStyle('A2')->getFont()->setBold(true)->setSize(11);
+        $sheet->getStyle('A3')->getFont()->setSize(9)->setItalic(true)->setColor(new Color('4B5563'));
+
+        $sheet->getStyle('A1:A3')->getAlignment()->setHorizontal(
+            $lastColumn === 'A' ? Alignment::HORIZONTAL_LEFT : Alignment::HORIZONTAL_CENTER,
+        );
 
         $sheet->freezePane('A6');
 
@@ -290,13 +337,15 @@ class AmrExportService
      *
      * @param  Collection<int, mixed>  $recordGroups
      * @param  array{branch?: ?string, warehouse?: ?string, gmr_status?: ?string}  $filters
+     * @param  list<string>|null  $visibleColumns
      */
-    public function exportPdf(Collection $recordGroups, array $filters = []): Response
+    public function exportPdf(Collection $recordGroups, array $filters = [], ?array $visibleColumns = null): Response
     {
         $pdf = Pdf::loadView('reports.pdf.amr', [
             'recordGroups' => $recordGroups,
             'filterBranch' => $filters['branch'] ?? null,
             'filterWarehouse' => $filters['warehouse'] ?? null,
+            'visibleColumns' => $visibleColumns,
             'filterGmrStatus' => $filters['gmr_status'] ?? 'Ongoing',
             'generatedAt' => now()->format('F d, Y h:i A'),
         ]);

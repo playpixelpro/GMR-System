@@ -77,7 +77,11 @@ class AmrRecordController extends Controller
             'gmr_status' => $this->gmrFilterLabel($filters['gmr_filter']),
         ];
 
-        return $this->exportService->exportExcel($groups, $filterNames);
+        return $this->exportService->exportExcel(
+            $groups,
+            $filterNames,
+            ReportColumnSetting::forExport('amr', $request->query('visible_columns')),
+        );
     }
 
     /**
@@ -95,7 +99,11 @@ class AmrRecordController extends Controller
             'gmr_status' => $this->gmrFilterLabel($filters['gmr_filter']),
         ];
 
-        return $this->exportService->exportPdf($groups, $filterNames);
+        return $this->exportService->exportPdf(
+            $groups,
+            $filterNames,
+            ReportColumnSetting::forExport('amr', $request->query('visible_columns')),
+        );
     }
 
     public function exportPileBreakdownPdf(Request $request, Pile $pile): Response
@@ -212,6 +220,7 @@ class AmrRecordController extends Controller
             )
             ->when($filters['gmr_filter'] !== 'all', function ($query) use ($filters): void {
                 match ($filters['gmr_filter']) {
+                    'pending' => $query->whereNull('gmr_status')->withPendingAmr(),
                     'submitted' => $query->where('gmr_status', 'submitted'),
                     'approved' => $query->where('gmr_status', 'approved'),
                     default => $query->whereNull('gmr_status'),
@@ -423,7 +432,7 @@ class AmrRecordController extends Controller
         return [
             'branch_id' => $branchId,
             'warehouse_id' => $request->integer('warehouse_id') ?: null,
-            'gmr_filter' => in_array($request->input('gmr_filter'), ['ongoing', 'submitted', 'approved', 'all'], true)
+            'gmr_filter' => in_array($request->input('gmr_filter'), ['ongoing', 'pending', 'submitted', 'approved', 'all'], true)
                 ? $request->input('gmr_filter')
                 : 'ongoing',
         ];
@@ -432,6 +441,7 @@ class AmrRecordController extends Controller
     private function gmrFilterLabel(string $filter): string
     {
         return match ($filter) {
+            'pending' => 'Pending',
             'submitted' => 'Submitted to CO',
             'approved' => 'Approved by CO',
             'all' => 'All',

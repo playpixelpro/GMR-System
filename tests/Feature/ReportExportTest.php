@@ -6,10 +6,13 @@ use App\Models\AmrRecord;
 use App\Models\Branch;
 use App\Models\Pile;
 use App\Models\PmrRecord;
+use App\Models\ReportColumnSetting;
 use App\Models\User;
 use App\Models\Warehouse;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class ReportExportTest extends TestCase
@@ -340,6 +343,156 @@ class ReportExportTest extends TestCase
         $this->assertStringNotContainsString('65.50%', $pmrHtml);
     }
 
+    #[TestWith(['amr', AmrRecord::class, 'S', 'T'])]
+    #[TestWith(['pmr', PmrRecord::class, 'P', 'Q'])]
+    public function test_pending_exports_show_status_and_remarks_for_each_pile(string $report, string $recordClass, string $statusColumn, string $remarksColumn): void
+    {
+        config(['nfa.active_profile' => 'standard', 'nfa.profiles.standard.pmr.max_cv_percent' => 1.0]);
+        $branch = Branch::create(['name' => 'Pending Branch']);
+        $warehouse = Warehouse::create(['name' => 'Pending Warehouse', 'branch_id' => $branch->id]);
+        $pile = Pile::create([
+            'number' => 'TRIAL-IN-PROGRESS',
+            'warehouse_id' => $warehouse->id,
+            'volume_kg' => 60000,
+            'amr_status' => 'pending',
+            'pmr_status' => 'pending',
+        ]);
+        foreach ([1 => 580, 2 => 590, 3 => 850] as $trial => $riceRecovery) {
+            $recordClass::factory()->create([
+                'pile_id' => $pile->id,
+                'warehouse_name' => $warehouse->name,
+                'pile_number' => $pile->number,
+                'trial_number' => $trial,
+                'palay_input_kg' => 1000,
+                'rice_recovery_kg' => $riceRecovery,
+                'status' => 'PENDING',
+            ]);
+        }
+        Pile::create([
+            'number' => 'WAITING-FOR-TRIALS',
+            'warehouse_id' => $warehouse->id,
+            'variety' => 'PD',
+            'volume_kg' => 60000,
+        ]);
+        $query = ['warehouse_id' => $warehouse->id, 'gmr_filter' => 'pending'];
+        $this->actingAs($this->user);
+
+        $excel = $this->get(route($report.'.export.excel', $query))->assertOk();
+        $tempFile = tempnam(sys_get_temp_dir(), 'pending_export_');
+        try {
+            file_put_contents($tempFile, $excel->streamedContent());
+            $sheet = IOFactory::load($tempFile)->getActiveSheet();
+            $this->assertStringContainsString('GMR Status: Pending', (string) $sheet->getCell('A3')->getValue());
+            $this->assertSame('Pending', $sheet->getCell($statusColumn.'6')->getValue());
+            $this->assertSame('Remarks', $sheet->getCell($remarksColumn.'5')->getValue());
+            $this->assertSame($remarksColumn, $sheet->getHighestColumn());
+            $this->assertContains($remarksColumn.'6:'.$remarksColumn.'8', $sheet->getMergeCells());
+            $this->assertStringContainsString('Outlier excluded (trial 3).', (string) $sheet->getCell($remarksColumn.'6')->getValue());
+            $this->assertStringContainsString(strtoupper($report).' (58.50%) is 60.0% or below.', (string) $sheet->getCell($remarksColumn.'6')->getValue());
+            $this->assertStringContainsString('0/3', (string) $sheet->getCell($remarksColumn.'9')->getValue());
+            if ($report === 'pmr') {
+                $this->assertStringContainsString('CV of 1.21% exceeds the 1% limit.', (string) $sheet->getCell($remarksColumn.'6')->getValue());
+            }
+        } finally {
+            unlink($tempFile);
+        }
+
+        $pdf = app('dompdf.wrapper');
+        $remarksRightEdge = null;
+        $pdf->getDomPDF()->setCallbacks([
+            [
+                'event' => 'end_frame',
+                'f' => static function ($frame) use (&$remarksRightEdge): void {
+                    $node = $frame->get_node();
+                    if ($node->nodeName === 'th' && strcasecmp(trim($node->textContent), 'Remarks') === 0) {
+                        [$left, , $width] = $frame->get_border_box();
+                        $remarksRightEdge = $left + $width;
+                    }
+                },
+            ],
+        ]);
+        Pdf::shouldReceive('loadView')->once()->andReturnUsing(function (string $template, array $data) use ($pdf, $report) {
+            $html = view($template, $data)->render();
+            $this->assertStringContainsString('GMR Status: <strong>Pending</strong>', $html);
+            $this->assertStringContainsString('<span class="badge badge-neutral">Pending</span>', $html);
+            $this->assertStringContainsString('>Remarks</th>', $html);
+            $this->assertStringContainsString('Outlier excluded (trial 3).', $html);
+            $this->assertStringContainsString(strtoupper($report).' (58.50%) is 60.0% or below.', $html);
+            $this->assertStringContainsString('0/3', $html);
+            if ($report === 'pmr') {
+                $this->assertStringContainsString('CV of 1.21% exceeds the 1% limit.', $html);
+            }
+
+            return $pdf->loadHTML($html);
+        });
+
+        $this->get(route($report.'.export.pdf', $query))
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->assertNotNull($remarksRightEdge);
+        $this->assertLessThan($pdf->getDomPDF()->getCanvas()->get_width(), $remarksRightEdge);
+    }
+
+    #[TestWith(['amr', 'Pile No.', 'Rec Rate (%)'])]
+    #[TestWith(['pmr', 'Pile Number', 'Recovery Rate (%)'])]
+    public function test_exports_omit_hidden_columns_and_keep_pending_remarks(string $report, string $pileHeader, string $recoveryHeader): void
+    {
+        $branch = Branch::create(['name' => 'Column Settings Branch']);
+        $warehouse = Warehouse::create(['name' => 'Column Settings Warehouse', 'branch_id' => $branch->id]);
+        Pile::create([
+            'number' => 'VISIBLE-PILE',
+            'warehouse_id' => $warehouse->id,
+            'variety' => 'Hidden Variety',
+            'volume_kg' => 60000,
+        ]);
+        ReportColumnSetting::setForReport($report, ['variety']);
+        $query = [
+            'gmr_filter' => 'pending',
+            'visible_columns' => 'status,pile_number,recovery_rate,actions,invalid_key',
+        ];
+        $this->actingAs($this->user);
+
+        $excel = $this->get(route($report.'.export.excel', $query))->assertOk();
+        $tempFile = tempnam(sys_get_temp_dir(), 'visible_export_');
+        try {
+            file_put_contents($tempFile, $excel->streamedContent());
+            $sheet = IOFactory::load($tempFile)->getActiveSheet();
+            $this->assertSame('D', $sheet->getHighestColumn());
+            $this->assertSame([$pileHeader, $recoveryHeader, 'Status', 'Remarks'], $sheet->rangeToArray('A5:D5')[0]);
+            $this->assertSame('VISIBLE-PILE', $sheet->getCell('A6')->getValue());
+            $this->assertSame('Pending', $sheet->getCell('C6')->getValue());
+            $this->assertStringContainsString('0/3', (string) $sheet->getCell('D6')->getValue());
+            $this->assertContains('A6:A8', $sheet->getMergeCells());
+        } finally {
+            unlink($tempFile);
+        }
+
+        $pdf = app('dompdf.wrapper');
+        Pdf::shouldReceive('loadView')->once()->andReturnUsing(function (string $template, array $data) use ($pdf) {
+            $html = view($template, $data)->render();
+            $this->assertMatchesRegularExpression('/<thead>\s*<tr>\s*<th[^>]*>Pile No\.<\/th>\s*<th[^>]*>(?:Rec|Recovery) Rate \(%\)<\/th>\s*<th[^>]*>Status<\/th>\s*<th[^>]*>Remarks<\/th>\s*<\/tr>\s*<\/thead>/', $html);
+            $this->assertStringContainsString('VISIBLE-PILE', $html);
+            $this->assertStringNotContainsString('Hidden Variety', $html);
+            $this->assertStringContainsString('0/3', $html);
+
+            return $pdf->loadHTML($html);
+        });
+
+        $this->get(route($report.'.export.pdf', $query))->assertOk();
+
+        $defaultExcel = $this->get(route($report.'.export.excel'))->assertOk();
+        $tempFile = tempnam(sys_get_temp_dir(), 'default_export_');
+        try {
+            file_put_contents($tempFile, $defaultExcel->streamedContent());
+            $sheet = IOFactory::load($tempFile)->getActiveSheet();
+            $this->assertSame('A', $sheet->getHighestColumn());
+            $this->assertSame('Variety', $sheet->getCell('A5')->getValue());
+            $this->assertSame('Hidden Variety', $sheet->getCell('A6')->getValue());
+        } finally {
+            unlink($tempFile);
+        }
+    }
+
     public function test_exports_with_branch_warehouse_and_gmr_status_filters(): void
     {
         $branch = Branch::create(['name' => 'Isabela Branch']);
@@ -357,6 +510,7 @@ class ReportExportTest extends TestCase
         file_put_contents($amrTempFile, $amrExcel->streamedContent());
         $amrSpreadsheet = IOFactory::load($amrTempFile);
         $this->assertStringContainsString('GMR Status: Approved by CO', (string) $amrSpreadsheet->getActiveSheet()->getCell('A3')->getValue());
+        $this->assertSame('S', $amrSpreadsheet->getActiveSheet()->getHighestColumn());
         unlink($amrTempFile);
 
         $this->actingAs($this->user)->get(route('amr.export.pdf', $query))->assertOk();
@@ -367,6 +521,7 @@ class ReportExportTest extends TestCase
         file_put_contents($pmrTempFile, $pmrExcel->streamedContent());
         $pmrSpreadsheet = IOFactory::load($pmrTempFile);
         $this->assertStringContainsString('GMR Status: Approved by CO', (string) $pmrSpreadsheet->getActiveSheet()->getCell('A3')->getValue());
+        $this->assertSame('P', $pmrSpreadsheet->getActiveSheet()->getHighestColumn());
         unlink($pmrTempFile);
 
         $this->actingAs($this->user)->get(route('pmr.export.pdf', $query))->assertOk();

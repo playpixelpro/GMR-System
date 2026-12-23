@@ -44,11 +44,11 @@
             </div>
         </div>
         @can('export-trial-reports')
-        <a href="{{ route('amr.export.excel', request()->query()) }}" class="btn btn-outline btn-success btn-sm" title="Export AMR report to Excel (.xlsx)">
+        <a data-column-export href="{{ route('amr.export.excel', request()->query()) }}" class="btn btn-outline btn-success btn-sm" title="Export AMR report to Excel (.xlsx)">
             <span class="icon-[tabler--file-spreadsheet] size-4"></span>
             Excel Export
         </a>
-        <a href="{{ route('amr.export.pdf', request()->query()) }}" class="btn btn-outline btn-error btn-sm" title="Download AMR report as PDF">
+        <a data-column-export href="{{ route('amr.export.pdf', request()->query()) }}" class="btn btn-outline btn-error btn-sm" title="Download AMR report as PDF">
             <span class="icon-[tabler--file-type-pdf] size-4"></span>
             PDF Download
         </a>
@@ -96,6 +96,7 @@
             <span class="label-text mb-2 text-sm font-semibold text-black">GMR Status</span>
             <select name="gmr_filter" class="select select-bordered min-h-11 w-full text-base text-black" onchange="this.form.submit()">
                 <option value="ongoing" @selected($filters['gmr_filter'] === 'ongoing')>Ongoing</option>
+                <option value="pending" @selected($filters['gmr_filter'] === 'pending')>Pending</option>
                 <option value="submitted" @selected($filters['gmr_filter'] === 'submitted')>Submitted to CO</option>
                 <option value="approved" @selected($filters['gmr_filter'] === 'approved')>Approved by CO</option>
                 <option value="all" @selected($filters['gmr_filter'] === 'all')>All</option>
@@ -580,6 +581,7 @@
     const defaultColumns = serverDefaults.filter(colKey => validColKeys.has(colKey));
     const fallbackColumns = defaultColumns.length > 0 ? defaultColumns : allColKeys;
     const emptyCell = document.querySelector('tbody tr td[colspan]');
+    const exportLinks = document.querySelectorAll('[data-column-export]');
 
     function normalizeColumns(columns) {
         const normalized = Array.isArray(columns)
@@ -636,6 +638,12 @@
         if (emptyCell) {
             emptyCell.setAttribute('colspan', normalizedVisibleCols.length.toString());
         }
+
+        exportLinks.forEach(link => {
+            const url = new URL(link.href);
+            url.searchParams.set('visible_columns', normalizedVisibleCols.join(','));
+            link.href = url.toString();
+        });
     }
 
     // Initialize visibility on page load

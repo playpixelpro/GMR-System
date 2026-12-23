@@ -112,28 +112,67 @@
         </div>
     </div>
 
+    @php
+        $showRemarks = ($filterGmrStatus ?? null) === 'Pending';
+        $columns = array_fill_keys($visibleColumns ?? array_diff(\App\Models\ReportColumnSetting::defaultColumns('pmr'), ['actions']), true);
+        $columnCount = count($columns) + (int) $showRemarks;
+        $showTrials = isset($columns['trial']) || isset($columns['recovery_rate']);
+    @endphp
     <table>
         <thead>
             <tr>
-                <th style="width: 25px;">No.</th>
-                <th style="width: 80px;">Branch</th>
-                <th style="width: 90px;">Warehouse</th>
-                <th style="width: 50px;">Pile No.</th>
-                <th style="width: 80px;">Variety</th>
-                <th style="width: 45px;">Purity (%)</th>
-                <th style="width: 40px;">MC (%)</th>
-                <th style="width: 60px;">Quality</th>
-                <th style="width: 40px;">Aged (mos)</th>
-                <th style="width: 65px;">Volume (bags)</th>
-                <th style="width: 40px;">Trial</th>
-                <th style="width: 55px;">Recovery Rate (%)</th>
-                <th style="width: 55px;">Mean (%)</th>
-                <th style="width: 55px;">PMR (%)</th>
-                <th style="width: 70px;">Status</th>
+                @if (isset($columns['no']))
+                    <th style="width: 25px;">No.</th>
+                @endif
+                @if (isset($columns['branch']))
+                    <th style="width: {{ $showRemarks ? 70 : 80 }}px;">Branch</th>
+                @endif
+                @if (isset($columns['warehouse']))
+                    <th style="width: {{ $showRemarks ? 75 : 90 }}px;">Warehouse</th>
+                @endif
+                @if (isset($columns['pile_number']))
+                    <th style="width: 50px;">Pile No.</th>
+                @endif
+                @if (isset($columns['variety']))
+                    <th style="width: {{ $showRemarks ? 65 : 80 }}px;">Variety</th>
+                @endif
+                @if (isset($columns['purity']))
+                    <th style="width: 45px;">Purity (%)</th>
+                @endif
+                @if (isset($columns['mc']))
+                    <th style="width: 40px;">MC (%)</th>
+                @endif
+                @if (isset($columns['quality']))
+                    <th style="width: 60px;">Quality</th>
+                @endif
+                @if (isset($columns['aged_months']))
+                    <th style="width: 40px;">Aged (mos)</th>
+                @endif
+                @if (isset($columns['volume_bags']))
+                    <th style="width: 65px;">Volume (bags)</th>
+                @endif
+                @if (isset($columns['trial']))
+                    <th style="width: 40px;">Trial</th>
+                @endif
+                @if (isset($columns['recovery_rate']))
+                    <th style="width: 55px;">Recovery Rate (%)</th>
+                @endif
+                @if (isset($columns['mean']))
+                    <th style="width: 55px;">Mean (%)</th>
+                @endif
+                @if (isset($columns['pmr_rate']))
+                    <th style="width: 55px;">PMR (%)</th>
+                @endif
+                @if (isset($columns['status']))
+                    <th style="width: 70px;">Status</th>
+                @endif
+                @if ($showRemarks)
+                    <th style="width: 115px;">Remarks</th>
+                @endif
             </tr>
         </thead>
         <tbody>
-            @forelse ($recordGroups as $group)
+            @forelse ($columnCount > 0 ? $recordGroups : [] as $group)
                 @php
                     $groupIndex = $loop->iteration;
                     $records = is_array($group) || $group instanceof \ArrayAccess ? $group['records'] : $group;
@@ -161,7 +200,10 @@
 
                     $reest = app(\App\Services\PmrCalculationService::class)->evaluateReestablishment($pmrRateValue, $amrRateValue);
 
-                    if ($records->isEmpty()) {
+                    if ($showRemarks) {
+                        $statusBadge = 'badge-neutral';
+                        $statusText = 'Pending';
+                    } elseif ($records->isEmpty()) {
                         $statusBadge = 'badge-neutral';
                         $statusText = 'Pending (0/3)';
                     } elseif ($calculation->isHistoricalLegacy()) {
@@ -189,6 +231,7 @@
                         $statusBadge = 'badge-neutral';
                         $statusText = 'Incomplete';
                     }
+                    $maxTrials = $showTrials ? $maxTrials : 1;
                 @endphp
 
                 @for ($trial = 1; $trial <= $maxTrials; $trial++)
@@ -198,33 +241,70 @@
                     @endphp
                     <tr class="{{ $isLastTrial ? 'group-separator' : '' }}">
                         @if ($trial === 1)
-                            <td rowspan="{{ $maxTrials }}" class="text-center font-bold">{{ $groupIndex }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-left">{{ $branchName }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-left font-bold">{{ $warehouseName }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-center font-bold">{{ $pileNumber }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-left">{{ $variety }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-right">{{ number_format((float) $purity, 2) }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-right">{{ number_format((float) $mc, 1) }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-center">{{ strtoupper(str_replace('_', ' ', $quality ?: '—')) }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-center">{{ $agedMonths }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-right font-bold">{{ number_format((float) $volumeKg / 50, 3) }}</td>
+                            @if (isset($columns['no']))
+                                <td rowspan="{{ $maxTrials }}" class="text-center font-bold">{{ $groupIndex }}</td>
+                            @endif
+                            @if (isset($columns['branch']))
+                                <td rowspan="{{ $maxTrials }}" class="text-left">{{ $branchName }}</td>
+                            @endif
+                            @if (isset($columns['warehouse']))
+                                <td rowspan="{{ $maxTrials }}" class="text-left font-bold">{{ $warehouseName }}</td>
+                            @endif
+                            @if (isset($columns['pile_number']))
+                                <td rowspan="{{ $maxTrials }}" class="text-center font-bold">{{ $pileNumber }}</td>
+                            @endif
+                            @if (isset($columns['variety']))
+                                <td rowspan="{{ $maxTrials }}" class="text-left">{{ $variety }}</td>
+                            @endif
+                            @if (isset($columns['purity']))
+                                <td rowspan="{{ $maxTrials }}" class="text-right">{{ number_format((float) $purity, 2) }}</td>
+                            @endif
+                            @if (isset($columns['mc']))
+                                <td rowspan="{{ $maxTrials }}" class="text-right">{{ number_format((float) $mc, 1) }}</td>
+                            @endif
+                            @if (isset($columns['quality']))
+                                <td rowspan="{{ $maxTrials }}" class="text-center">{{ strtoupper(str_replace('_', ' ', $quality ?: '—')) }}</td>
+                            @endif
+                            @if (isset($columns['aged_months']))
+                                <td rowspan="{{ $maxTrials }}" class="text-center">{{ $agedMonths }}</td>
+                            @endif
+                            @if (isset($columns['volume_bags']))
+                                <td rowspan="{{ $maxTrials }}" class="text-right font-bold">{{ number_format((float) $volumeKg / 50, 3) }}</td>
+                            @endif
                         @endif
 
-                        <td class="text-center">{{ $trial }}</td>
-                        <td class="text-right font-bold text-primary">{{ $record ? number_format($record->recovery_rate_percentage, 2) : '—' }}</td>
+                        @if (isset($columns['trial']))
+                            <td class="text-center">{{ $trial }}</td>
+                        @endif
+                        @if (isset($columns['recovery_rate']))
+                            <td class="text-right font-bold text-primary">{{ $record ? number_format($record->recovery_rate_percentage, 2) : '—' }}</td>
+                        @endif
 
                         @if ($trial === 1)
-                            <td rowspan="{{ $maxTrials }}" class="text-right font-bold">{{ $mean !== null ? number_format($mean, 2) : '—' }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-right font-bold text-primary">{{ $pmrRateValue !== null ? number_format($pmrRateValue, 2) : '—' }}</td>
-                            <td rowspan="{{ $maxTrials }}" class="text-center">
-                                <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
-                            </td>
+                            @if (isset($columns['mean']))
+                                <td rowspan="{{ $maxTrials }}" class="text-right font-bold">{{ $mean !== null ? number_format($mean, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['pmr_rate']))
+                                <td rowspan="{{ $maxTrials }}" class="text-right font-bold text-primary">{{ $pmrRateValue !== null ? number_format($pmrRateValue, 2) : '—' }}</td>
+                            @endif
+                            @if (isset($columns['status']))
+                                <td rowspan="{{ $maxTrials }}" class="text-center">
+                                    <span class="badge {{ $statusBadge }}">{{ $statusText }}</span>
+                                </td>
+                            @endif
+                            @if ($showRemarks)
+                                <td rowspan="{{ $maxTrials }}" class="text-left">
+                                    @foreach (\App\Services\PendingMillingRemarks::forCalculation($calculation, $reest['reasons']) as $remark)
+                                        <div>{{ $remark }}</div>
+                                    @endforeach
+                                </td>
+                            @endif
                         @endif
                     </tr>
                 @endfor
             @empty
                 <tr>
-                    <td colspan="15" class="text-center" style="padding: 20px;">No PMR records found matching the criteria.</td>
+                    <td colspan="{{ max(1, $columnCount) }}" class="text-center" style="padding: 20px;">{{ $columnCount > 0 ? 'No PMR records found matching the criteria.' : 'No exportable columns selected.' }}</td>
                 </tr>
             @endforelse
         </tbody>
